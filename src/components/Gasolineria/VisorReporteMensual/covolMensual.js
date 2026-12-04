@@ -215,6 +215,64 @@ export function revisar (d, meta) {
   return r.sort((a, c) => orden[a.nivel] - orden[c.nivel])
 }
 
+// ---------- Datos generales por producto (para guardar el histórico) ----------
+
+/**
+ * Un renglón por producto con lo que muestra cada tarjeta del visor: compras, ventas, existencia final, unidad.
+ * Es lo que se manda a POST api/CovolResumen/{rfc}. El año y el mes los vuelve a sacar la API de FechaYHoraReporteMes.
+ */
+export function resumenGeneral (d, meta, revisiones) {
+  const nombre = ((meta && (meta.nombreInterno || meta.nombreZip)) || '').replace(/\.(zip|json)$/i, '')
+  const m = nombre.match(NOMBRE_RX)
+  const tipo = m ? m[6] : null
+  const per = periodo(d)
+  const errores = (revisiones || []).filter(r => r.nivel === 'error').length
+  const avisos = (revisiones || []).filter(r => r.nivel === 'aviso').length
+  const r3 = v => Math.round(num(v) * 1000) / 1000
+  const r2 = v => Math.round(num(v) * 100) / 100
+
+  return d.Producto.map(p => {
+    const rv = p.ReporteDeVolumenMensual || {}
+    const rec = rv.Recepciones || {}
+    const ent = rv.Entregas || {}
+    const acl = s => get(s, 'Complemento', []).map(c => c.Aclaracion).filter(Boolean)
+    return {
+      rfcContribuyente: d.RfcContribuyente,
+      claveInstalacion: d.ClaveInstalacion,
+      descripcionInstalacion: d.DescripcionInstalacion || null,
+      modalidadPermiso: d.ModalidadPermiso || null,
+      numPermiso: d.NumPermiso || null,
+      tipoReporte: tipo,
+      periodo: per,
+      fechaYHoraReporteMes: d.FechaYHoraReporteMes,
+
+      claveProducto: p.ClaveProducto,
+      claveSubProducto: p.ClaveSubProducto || null,
+      nombreProducto: nombreProducto(p),
+      octanaje: p.ComposOctanajeGasolina == null ? null : num(p.ComposOctanajeGasolina),
+      unidadDeMedida: get(ent, 'SumaVolumenEntregadoMes.UnidadDeMedida', get(rec, 'SumaVolumenRecepcionMes.UnidadDeMedida', null)),
+
+      comprasVolumen: r3(get(rec, 'SumaVolumenRecepcionMes.ValorNumerico', 0)),
+      comprasOperaciones: num(rec.TotalRecepcionesMes),
+      comprasDocumentos: num(rec.TotalDocumentosMes),
+      comprasImporte: r2(rec.ImporteTotalRecepcionesMensual),
+
+      ventasVolumen: r3(get(ent, 'SumaVolumenEntregadoMes.ValorNumerico', 0)),
+      ventasOperaciones: num(ent.TotalEntregasMes),
+      ventasDocumentos: num(ent.TotalDocumentosMes),
+      ventasImporte: r2(ent.ImporteTotalEntregasMes),
+
+      existenciaFinal: r3(get(rv, 'ControlDeExistencias.VolumenExistenciasMes', 0)),
+      fechaMedicionExistencia: get(rv, 'ControlDeExistencias.FechaYHoraEstaMedicionMes', null),
+
+      aclaracionesCompras: acl(rec),
+      aclaracionesVentas: acl(ent),
+      errores,
+      avisos
+    }
+  })
+}
+
 /** JSON con las listas grandes recortadas, para leerlo a mano. */
 export function jsonResumido (d) {
   return JSON.stringify(d, (k, v) => {
