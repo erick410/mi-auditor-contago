@@ -178,8 +178,7 @@ const agregarPaginaFlujoComparativa = async (
   resumen,
   y
 ) => {
-  // y += 20;
-  y = doc.lastAutoTable.finalY + 20;
+  y = doc.lastAutoTable.finalY + 50;
 
   doc.setFontSize(10);
   doc.setFont("helvetica", "bold");
@@ -1811,6 +1810,8 @@ export async function generarReporte(
     520, // ancho máximo
     14 // lineHeight
   );
+
+    y += 20;
 
   let totaldeclaracion = dataAnual.reduce((acumulador, objeto) => acumulador + (objeto.columna2 - objeto.columna3), 0)
   console.log(totaldeclaracion)
