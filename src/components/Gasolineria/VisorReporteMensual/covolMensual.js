@@ -1,4 +1,6 @@
-// Lectura y revisión del reporte mensual de controles volumétricos (JSON v1.12).
+// Lectura y revisión del reporte mensual de controles volumétricos (JSON v1.12 o XML).
+// El XML (Covol:ControlesVolumetricos) se convierte a la misma forma que el JSON, así el visor,
+// la revisión y el histórico trabajan igual con los dos formatos.
 // Sin dependencias de Vue: se puede probar aparte o reutilizar en otro componente.
 // Requiere: npm i jszip
 //
@@ -49,17 +51,19 @@ export const periodo = d => (d.FechaYHoraReporteMes || '').slice(0, 7)
 
 // ---------- Carga del archivo ----------
 
-/** Lee un .zip (toma el primer .json de adentro) o un .json. */
+/** Lee un .zip (toma el primer .json o .xml de adentro), un .json o un .xml. */
 export async function leerArchivo (file) {
   let bytes
-  const meta = { nombreZip: file.name, nombreInterno: null, entradas: 0, bom: false, ejemplo: false }
+  let nombre = file.name
+  const meta = { nombreZip: file.name, nombreInterno: null, entradas: 0, bom: false, ejemplo: false, formato: 'JSON' }
   if (/\.zip$/i.test(file.name)) {
     const zip = await JSZip.loadAsync(file)
     const todos = Object.values(zip.files).filter(f => !f.dir)
-    const jsons = todos.filter(f => /\.json$/i.test(f.name))
-    if (!jsons.length) throw new Error('El ZIP no trae ningún .json adentro.')
-    bytes = await jsons[0].async('uint8array')
-    meta.nombreInterno = jsons[0].name
+    const reportes = todos.filter(f => /\.(json|xml)$/i.test(f.name))
+    if (!reportes.length) throw new Error('El ZIP no trae ningún .json ni .xml adentro.')
+    bytes = await reportes[0].async('uint8array')
+    nombre = reportes[0].name
+    meta.nombreInterno = reportes[0].name
     meta.entradas = todos.length
   } else {
     bytes = new Uint8Array(await file.arrayBuffer())
@@ -73,9 +77,197 @@ export async function leerArchivo (file) {
     throw new Error('El archivo no está en UTF-8 válido (el SAT exige UTF-8, Apéndice 6).')
   }
   let datos
-  try { datos = JSON.parse(texto) } catch (e) { throw new Error('El JSON no se pudo leer: ' + e.message) }
+  // XML: por la extensión o porque el contenido empieza con "<"
+  if (/\.xml$/i.test(nombre) || /^\s*</.test(texto.slice(0, 200))) {
+    meta.formato = 'XML'
+    datos = xmlAJson(texto)
+  } else {
+    try { datos = JSON.parse(texto) } catch (e) { throw new Error('El JSON no se pudo leer: ' + e.message) }
+  }
   if (!datos || !Array.isArray(datos.Producto)) throw new Error('No parece un reporte mensual: falta el arreglo Producto.')
   return { datos, meta }
+}
+
+// ---------- XML → misma forma que el JSON v1.12 ----------
+
+// Hijos directos por nombre local (sin importar el prefijo Covol:, exp:, etc.)
+function hijos (el, nombre) {
+  const r = []
+  if (!el) return r
+  const nodos = el.childNodes
+  for (let i = 0; i < nodos.length; i++) {
+    const n = nodos[i]
+    if (n.nodeType === 1 && (n.localName || n.nodeName.split(':').pop()) === nombre) r.push(n)
+  }
+  return r
+}
+function hijo (el, nombre) { return hijos(el, nombre)[0] || null }
+/** Hijo por ruta "A/B/C", con varias alternativas de nombre separadas por | ("RECEPCIONES|Recepciones"). */
+function nodo (el, ruta) {
+  let x = el
+  for (const parte of ruta.split('/')) {
+    if (!x) return null
+    let sig = null
+    for (const alt of parte.split('|')) { sig = hijo(x, alt); if (sig) break }
+    x = sig
+  }
+  return x
+}
+function txt (el, ruta) {
+  const n = ruta ? nodo(el, ruta) : el
+  return n && n.textContent != null ? n.textContent.trim() : undefined
+}
+function numXml (el, ruta) {
+  const t = txt(el, ruta)
+  return t === undefined || t === '' ? undefined : Number(t)
+}
+// Quita las llaves sin valor para que el objeto se parezca al JSON del SAT
+function limpio (o) {
+  Object.keys(o).forEach(k => { if (o[k] === undefined || o[k] === null) delete o[k] })
+  return o
+}
+function volumen (el) {
+  if (!el) return undefined
+  return limpio({ ValorNumerico: numXml(el, 'ValorNumerico'), UnidadDeMedida: txt(el, 'UM|UnidadDeMedida') })
+}
+
+function cfdiXml (c) {
+  return limpio({
+    Cfdi: txt(c, 'CFDI|Cfdi'),
+    TipoCfdi: txt(c, 'TipoCFDI|TipoCfdi'),
+    PrecioCompra: numXml(c, 'PrecioCompra'),
+    PrecioDeVentaAlPublico: numXml(c, 'PrecioDeVentaAlPublico'),
+    PrecioVenta: numXml(c, 'PrecioVenta'),
+    FechaYHoraTransaccion: txt(c, 'FechaYHoraTransaccion'),
+    VolumenDocumentado: volumen(hijo(c, 'VolumenDocumentado'))
+  })
+}
+
+function nacionalXml (n) {
+  return limpio({
+    RfcClienteOProveedor: txt(n, 'RfcClienteOProveedor'),
+    NombreClienteOProveedor: txt(n, 'NombreClienteOProveedor'),
+    PermisoClienteOProveedor: txt(n, 'PermisoClienteOProveedor|PermisoProveedor|PermisoCliente'),
+    CFDIs: hijos(n, 'CFDIs').map(cfdiXml)
+  })
+}
+
+// <Complemento><Complemento_Expendio>…</Complemento_Expendio></Complemento>
+function complementosXml (seccion) {
+  const r = []
+  hijos(seccion, 'Complemento').forEach(cont => {
+    const nodos = cont.childNodes
+    for (let i = 0; i < nodos.length; i++) {
+      const c = nodos[i]
+      if (c.nodeType !== 1) continue
+      const nombre = c.localName || c.nodeName.split(':').pop()
+      const aclaraciones = []
+      const todos = c.getElementsByTagName('*')
+      for (let j = 0; j < todos.length; j++) {
+        const t = todos[j]
+        if ((t.localName || t.nodeName.split(':').pop()) === 'Aclaracion' && t.textContent.trim()) aclaraciones.push(t.textContent.trim())
+      }
+      const term = nodo(c, 'TERMINALALMYDIST|TerminalAlmYDist')
+      r.push(limpio({
+        TipoComplemento: nombre.replace(/^Complemento_/, ''),
+        TerminalAlmYDist: term ? limpio({
+          Terminal: txt(term, 'Almacenamiento/TerminalAlmYDist'),
+          PermisoAlmYDist: txt(term, 'Almacenamiento/PermisoAlmYDist'),
+          PermisoTransporte: txt(term, 'Transporte/PermisoTransporte'),
+          ClaveDeVehiculo: txt(term, 'Transporte/ClaveDeVehiculo')
+        }) : undefined,
+        Nacional: hijos(c, 'NACIONAL').concat(hijos(c, 'Nacional')).map(nacionalXml),
+        Aclaracion: aclaraciones.length ? aclaraciones.join(' ') : undefined
+      }))
+    }
+  })
+  return r
+}
+
+function productoXml (p) {
+  const rv = nodo(p, 'REPORTEDEVOLUMENMENSUAL|ReporteDeVolumenMensual')
+  const ex = nodo(rv, 'CONTROLDEEXISTENCIAS|ControlDeExistencias')
+  const rec = nodo(rv, 'RECEPCIONES|Recepciones')
+  const ent = nodo(rv, 'ENTREGAS|Entregas')
+  return limpio({
+    ClaveProducto: txt(p, 'ClaveProducto'),
+    ClaveSubProducto: txt(p, 'ClaveSubProducto'),
+    ComposOctanajeGasolina: numXml(p, 'Gasolina/ComposOctanajeGasolina'),
+    GasolinaConCombustibleNoFosil: txt(p, 'Gasolina/GasolinaConCombustibleNoFosil'),
+    DieselConCombustibleNoFosil: txt(p, 'Diesel/DieselConCombustibleNoFosil'),
+    MarcaComercial: txt(p, 'MarcaComercial'),
+    ReporteDeVolumenMensual: limpio({
+      ControlDeExistencias: ex ? limpio({
+        // En el XML viene como <VolumenExistenciasMes><ValorNumerico>; en el JSON es el número directo
+        VolumenExistenciasMes: nodo(ex, 'VolumenExistenciasMes/ValorNumerico') ? numXml(ex, 'VolumenExistenciasMes/ValorNumerico') : numXml(ex, 'VolumenExistenciasMes'),
+        FechaYHoraEstaMedicionMes: txt(ex, 'FechaYHoraEstaMedicionMes')
+      }) : undefined,
+      Recepciones: rec ? limpio({
+        TotalRecepcionesMes: numXml(rec, 'TotalRecepcionesMes'),
+        SumaVolumenRecepcionMes: volumen(hijo(rec, 'SumaVolumenRecepcionMes')),
+        TotalDocumentosMes: numXml(rec, 'TotalDocumentosMes'),
+        ImporteTotalRecepcionesMensual: numXml(rec, 'ImporteTotalRecepcionesMensual'),
+        Complemento: complementosXml(rec)
+      }) : undefined,
+      Entregas: ent ? limpio({
+        TotalEntregasMes: numXml(ent, 'TotalEntregasMes'),
+        SumaVolumenEntregadoMes: volumen(hijo(ent, 'SumaVolumenEntregadoMes')),
+        TotalDocumentosMes: numXml(ent, 'TotalDocumentosMes'),
+        ImporteTotalEntregasMes: numXml(ent, 'ImporteTotalEntregasMes'),
+        Complemento: complementosXml(ent)
+      }) : undefined
+    })
+  })
+}
+
+/** Convierte el XML mensual del SAT (Covol:ControlesVolumetricos) a la forma del JSON v1.12. */
+export function xmlAJson (texto, ParserXml) {
+  const Parser = ParserXml || (typeof DOMParser !== 'undefined' ? DOMParser : null)
+  if (!Parser) throw new Error('Este navegador no puede leer XML.')
+  const doc = new Parser().parseFromString(texto, 'application/xml')
+  const err = doc.getElementsByTagName('parsererror')
+  if (err && err.length) throw new Error('El XML no se pudo leer: ' + err[0].textContent.trim().slice(0, 200))
+  const r = doc.documentElement
+  if (!r || (r.localName || r.nodeName.split(':').pop()) !== 'ControlesVolumetricos') {
+    throw new Error('No parece un reporte de controles volumétricos: el nodo raíz no es ControlesVolumetricos.')
+  }
+  const car = hijo(r, 'Caracter')
+  const bitacora = []
+  hijos(r, 'BITACORA').concat(hijos(r, 'Bitacora')).forEach(b => {
+    hijos(b, 'BITACORAMENSUAL').concat(hijos(b, 'BitacoraMensual')).forEach(e => bitacora.push(limpio({
+      NumeroRegistro: numXml(e, 'NumeroRegistro'),
+      FechaYHoraEvento: txt(e, 'FechaYHoraEvento'),
+      UsuarioResponsable: txt(e, 'UsuarioResponsable'),
+      TipoEvento: numXml(e, 'TipoEvento'),
+      DescripcionEvento: txt(e, 'DescripcionEvento'),
+      IdentificacionComponenteAlarma: txt(e, 'IdentificacionComponenteAlarma')
+    })))
+  })
+  return limpio({
+    Version: txt(r, 'Version'),
+    RfcContribuyente: txt(r, 'RfcContribuyente'),
+    RfcRepresentanteLegal: txt(r, 'RfcRepresentanteLegal'),
+    RfcProveedor: txt(r, 'RfcProveedor'),
+    // En el XML el carácter es un nodo con TipoCaracter / ModalidadPermiso / NumPermiso
+    Caracter: car ? (txt(car, 'TipoCaracter') || txt(car)) : undefined,
+    ModalidadPermiso: car ? txt(car, 'ModalidadPermiso') : txt(r, 'ModalidadPermiso'),
+    NumPermiso: car ? txt(car, 'NumPermiso') : txt(r, 'NumPermiso'),
+    NumContratoOAsignacion: car ? txt(car, 'NumContratoOAsignacion') : undefined,
+    ClaveInstalacion: txt(r, 'ClaveInstalacion'),
+    DescripcionInstalacion: txt(r, 'DescripcionInstalacion'),
+    Geolocalizacion: hijo(r, 'Geolocalizacion') ? [limpio({
+      GeolocalizacionLatitud: numXml(r, 'Geolocalizacion/GeolocalizacionLatitud'),
+      GeolocalizacionLongitud: numXml(r, 'Geolocalizacion/GeolocalizacionLongitud')
+    })] : undefined,
+    NumeroPozos: numXml(r, 'NumeroPozos'),
+    NumeroTanques: numXml(r, 'NumeroTanques'),
+    NumeroDuctosEntradaSalida: numXml(r, 'NumeroDuctosEntradaSalida'),
+    NumeroDuctosTransporteDistribucion: numXml(r, 'NumeroDuctosTransporteDistribucion'),
+    NumeroDispensarios: numXml(r, 'NumeroDispensarios'),
+    FechaYHoraReporteMes: txt(r, 'FechaYHoraReporteMes'),
+    Producto: hijos(r, 'PRODUCTO').concat(hijos(r, 'Producto')).map(productoXml),
+    BitacoraMensual: bitacora
+  })
 }
 
 // ---------- Filas de CFDIs ----------
@@ -119,17 +311,18 @@ export function revisar (d, meta) {
 
   // Nombre (Apéndice 4)
   if (!meta.ejemplo && !meta.sinNombre) {
-    const nombre = (meta.nombreInterno || meta.nombreZip || '').replace(/\.(zip|json)$/i, '')
+    const nombre = (meta.nombreInterno || meta.nombreZip || '').replace(/\.(zip|json|xml)$/i, '')
     const m = nombre.match(NOMBRE_RX)
     if (!m) {
-      add('error', `El nombre «${nombre}» no sigue el Apéndice 4: M_{GUID}_{RFC}_{RFCProveedor}_{AAAA-MM-DD}_{ClaveInstalacion}_{Tipo}_JSON.zip`)
+      add('error', `El nombre «${nombre}» no sigue el Apéndice 4: M_{GUID}_{RFC}_{RFCProveedor}_{AAAA-MM-DD}_{ClaveInstalacion}_{Tipo}_{JSON|XML}.zip`)
     } else {
       const dif = []
       if (m[2] !== d.RfcContribuyente) dif.push(`RFC ${m[2]} ≠ ${d.RfcContribuyente}`)
       if (m[3] !== d.RfcProveedor) dif.push(`RFC proveedor ${m[3]} ≠ ${d.RfcProveedor}`)
       if (m[4] !== (d.FechaYHoraReporteMes || '').slice(0, 10)) dif.push(`periodo ${m[4]} ≠ ${(d.FechaYHoraReporteMes || '').slice(0, 10)}`)
       if (m[5] !== d.ClaveInstalacion) dif.push(`clave ${m[5]} ≠ ${d.ClaveInstalacion}`)
-      if (m[7] !== 'JSON') dif.push('el formato del nombre dice XML')
+      const formato = meta.formato || 'JSON'
+      if (m[7] !== formato) dif.push(`el nombre dice ${m[7]} y el archivo es ${formato}`)
       if (dif.length) add('error', 'El nombre del archivo no coincide con el contenido: ' + dif.join('; ') + '.')
       else add('ok', `Nombre del archivo correcto (tipo ${m[6]}).`)
     }
@@ -158,6 +351,12 @@ export function revisar (d, meta) {
     const rv = p.ReporteDeVolumenMensual || {}
     if (p.ClaveProducto === 'PR07' && (p.ComposOctanajeGasolina == null || !p.GasolinaConCombustibleNoFosil)) add('error', `${id}: gasolina sin ComposOctanajeGasolina o GasolinaConCombustibleNoFosil.`)
     if (p.ClaveProducto === 'PR03' && !p.DieselConCombustibleNoFosil) add('error', `${id}: diésel sin DieselConCombustibleNoFosil.`)
+    // Apéndice 2: SP16 gasolina < 91 octanos, SP17 gasolina ≥ 91
+    if (p.ClaveProducto === 'PR07' && p.ComposOctanajeGasolina != null) {
+      const oct = num(p.ComposOctanajeGasolina)
+      if (p.ClaveSubProducto === 'SP16' && oct >= 91) add('error', `${id}: dice ${oct} octanos, pero SP16 es gasolina menor a 91 (sería SP17).`)
+      if (p.ClaveSubProducto === 'SP17' && oct < 91) add('error', `${id}: dice ${oct} octanos, pero SP17 es gasolina de 91 o más (sería SP16).`)
+    }
     if (!rv.ControlDeExistencias) add('aviso', `${id}: sin ControlDeExistencias.`)
     else if (num(rv.ControlDeExistencias.VolumenExistenciasMes) < 0) add('error', `${id}: existencia negativa.`)
 
@@ -222,7 +421,7 @@ export function revisar (d, meta) {
  * Es lo que se manda a POST api/CovolResumen/{rfc}. El año y el mes los vuelve a sacar la API de FechaYHoraReporteMes.
  */
 export function resumenGeneral (d, meta, revisiones) {
-  const nombre = ((meta && (meta.nombreInterno || meta.nombreZip)) || '').replace(/\.(zip|json)$/i, '')
+  const nombre = ((meta && (meta.nombreInterno || meta.nombreZip)) || '').replace(/\.(zip|json|xml)$/i, '')
   const m = nombre.match(NOMBRE_RX)
   const tipo = m ? m[6] : null
   const per = periodo(d)
@@ -245,6 +444,7 @@ export function resumenGeneral (d, meta, revisiones) {
       tipoReporte: tipo,
       periodo: per,
       fechaYHoraReporteMes: d.FechaYHoraReporteMes,
+      formato: (meta && meta.formato) || 'JSON',
 
       claveProducto: p.ClaveProducto,
       claveSubProducto: p.ClaveSubProducto || null,

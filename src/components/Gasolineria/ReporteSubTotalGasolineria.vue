@@ -277,7 +277,7 @@
         <span class="text-caption text-grey-8">
             Comparativa contra lo cargado en el Visor de Controles Volumétricos (JSON mensual del SAT).
             Diferencia = CFDI − CV; % sobre lo reportado en el CV. Se marca en rojo cuando pasa la tolerancia.
-            El importe del CV es con impuestos (PrecioDeVentaAlPublico); el de CFDI es el importe de los conceptos.
+            Los importes del CV son con impuestos (ventas: PrecioDeVentaAlPublico; compras: PrecioCompra); los de CFDI son el importe de los conceptos.
             «Sin reporte CV» = ese mes no se ha cargado en el visor.
         </span>
         <div class="row items-center q-mt-sm q-gutter-sm">
@@ -297,7 +297,7 @@
         <q-table :data="dataCVMagna" :columns="columnsCV" :visible-columns="columnasCVVisibles" row-key="mes" :rows-per-page-options="[13]" hide-bottom dense
             class="my-sticky-column-table q-mt-md">
             <template v-slot:top>
-                <span class="text-body1 text-green-10">CFDI vs JSON Control Volumétrico — MAGNA</span>
+                <span class="text-body1 text-green-10">CFDI vs Control Volumétrico — MAGNA</span>
                 <q-space />
                 <q-chip dense :color="mesesConDiferencia(dataCVMagna) ? 'red-1' : 'green-1'"
                     :text-color="mesesConDiferencia(dataCVMagna) ? 'red-10' : 'green-10'">
@@ -333,6 +333,10 @@
                     <q-td v-if="ver('importeVentasCfdi')" key="importeVentasCfdi" :props="props">{{ fmtCur(props.row.importeVentasCfdi) }}</q-td>
                     <q-td v-if="ver('importeVentasCV')" key="importeVentasCV" :props="props">{{ props.row.tieneCV ? fmtCur(props.row.importeVentasCV) : '—' }}</q-td>
                     <q-td v-if="ver('precioVentaCV')" key="precioVentaCV" :props="props">{{ props.row.tieneCV && props.row.precioVentaCV ? fmtCur(props.row.precioVentaCV) : '—' }}</q-td>
+
+                    <q-td v-if="ver('importeComprasCfdi')" key="importeComprasCfdi" :props="props">{{ fmtCur(props.row.importeComprasCfdi) }}</q-td>
+                    <q-td v-if="ver('importeComprasCV')" key="importeComprasCV" :props="props">{{ props.row.tieneCV ? fmtCur(props.row.importeComprasCV) : '—' }}</q-td>
+                    <q-td v-if="ver('precioCompraCV')" key="precioCompraCV" :props="props">{{ props.row.tieneCV && props.row.precioCompraCV ? fmtCur(props.row.precioCompraCV) : '—' }}</q-td>
                 </q-tr>
             </template>
         </q-table>
@@ -341,7 +345,7 @@
         <q-table :data="dataCVPremium" :columns="columnsCV" :visible-columns="columnasCVVisibles" row-key="mes" :rows-per-page-options="[13]" hide-bottom dense
             class="my-sticky-column-table q-mt-md">
             <template v-slot:top>
-                <span class="text-body1 text-red-10">CFDI vs JSON Control Volumétrico — PREMIUM</span>
+                <span class="text-body1 text-red-10">CFDI vs Control Volumétrico — PREMIUM</span>
                 <q-space />
                 <q-chip dense :color="mesesConDiferencia(dataCVPremium) ? 'red-1' : 'green-1'"
                     :text-color="mesesConDiferencia(dataCVPremium) ? 'red-10' : 'green-10'">
@@ -377,6 +381,10 @@
                     <q-td v-if="ver('importeVentasCfdi')" key="importeVentasCfdi" :props="props">{{ fmtCur(props.row.importeVentasCfdi) }}</q-td>
                     <q-td v-if="ver('importeVentasCV')" key="importeVentasCV" :props="props">{{ props.row.tieneCV ? fmtCur(props.row.importeVentasCV) : '—' }}</q-td>
                     <q-td v-if="ver('precioVentaCV')" key="precioVentaCV" :props="props">{{ props.row.tieneCV && props.row.precioVentaCV ? fmtCur(props.row.precioVentaCV) : '—' }}</q-td>
+
+                    <q-td v-if="ver('importeComprasCfdi')" key="importeComprasCfdi" :props="props">{{ fmtCur(props.row.importeComprasCfdi) }}</q-td>
+                    <q-td v-if="ver('importeComprasCV')" key="importeComprasCV" :props="props">{{ props.row.tieneCV ? fmtCur(props.row.importeComprasCV) : '—' }}</q-td>
+                    <q-td v-if="ver('precioCompraCV')" key="precioCompraCV" :props="props">{{ props.row.tieneCV && props.row.precioCompraCV ? fmtCur(props.row.precioCompraCV) : '—' }}</q-td>
                 </q-tr>
             </template>
         </q-table>
@@ -385,7 +393,7 @@
         <q-table :data="dataCVDiesel" :columns="columnsCV" :visible-columns="columnasCVVisibles" row-key="mes" :rows-per-page-options="[13]" hide-bottom dense
             class="my-sticky-column-table q-mt-md">
             <template v-slot:top>
-                <span class="text-body1 text-blue-grey-10">CFDI vs JSON Control Volumétrico — DIESEL</span>
+                <span class="text-body1 text-blue-grey-10">CFDI vs Control Volumétrico — DIESEL</span>
                 <q-space />
                 <q-chip dense :color="mesesConDiferencia(dataCVDiesel) ? 'red-1' : 'green-1'"
                     :text-color="mesesConDiferencia(dataCVDiesel) ? 'red-10' : 'green-10'">
@@ -421,6 +429,10 @@
                     <q-td v-if="ver('importeVentasCfdi')" key="importeVentasCfdi" :props="props">{{ fmtCur(props.row.importeVentasCfdi) }}</q-td>
                     <q-td v-if="ver('importeVentasCV')" key="importeVentasCV" :props="props">{{ props.row.tieneCV ? fmtCur(props.row.importeVentasCV) : '—' }}</q-td>
                     <q-td v-if="ver('precioVentaCV')" key="precioVentaCV" :props="props">{{ props.row.tieneCV && props.row.precioVentaCV ? fmtCur(props.row.precioVentaCV) : '—' }}</q-td>
+
+                    <q-td v-if="ver('importeComprasCfdi')" key="importeComprasCfdi" :props="props">{{ fmtCur(props.row.importeComprasCfdi) }}</q-td>
+                    <q-td v-if="ver('importeComprasCV')" key="importeComprasCV" :props="props">{{ props.row.tieneCV ? fmtCur(props.row.importeComprasCV) : '—' }}</q-td>
+                    <q-td v-if="ver('precioCompraCV')" key="precioCompraCV" :props="props">{{ props.row.tieneCV && props.row.precioCompraCV ? fmtCur(props.row.precioCompraCV) : '—' }}</q-td>
                 </q-tr>
             </template>
         </q-table>
@@ -535,7 +547,11 @@ export default {
 
                 { name: 'importeVentasCfdi', label: 'Importe Ventas CFDI', align: 'right', field: 'importeVentasCfdi' },
                 { name: 'importeVentasCV', label: 'Importe Ventas CV (c/imp.)', align: 'right', field: 'importeVentasCV' },
-                { name: 'precioVentaCV', label: 'Precio prom. CV', align: 'right', field: 'precioVentaCV' },
+                { name: 'precioVentaCV', label: 'Precio prom. Venta CV', align: 'right', field: 'precioVentaCV' },
+
+                { name: 'importeComprasCfdi', label: 'Importe Compras CFDI', align: 'right', field: 'importeComprasCfdi' },
+                { name: 'importeComprasCV', label: 'Importe Compras CV (c/imp.)', align: 'right', field: 'importeComprasCV' },
+                { name: 'precioCompraCV', label: 'Precio prom. Compra CV', align: 'right', field: 'precioCompraCV' },
             ],
         }
     },
@@ -557,11 +573,11 @@ export default {
         // Columnas de la comparativa CFDI vs CV según el filtro
         columnasCVVisibles() {
             const ventas = ['ventasCfdi', 'ventasCV', 'difVentas', 'pctVentas', 'importeVentasCfdi', 'importeVentasCV', 'precioVentaCV'];
-            const compras = ['comprasCfdi', 'comprasCV', 'difCompras', 'pctCompras'];
+            const compras = ['comprasCfdi', 'comprasCV', 'difCompras', 'pctCompras', 'importeComprasCfdi', 'importeComprasCV', 'precioCompraCV'];
             const existencia = ['invFinalRegistrado', 'existenciaCV', 'difExistencia'];
             if (this.vistaCV === 'ventas') return ['mes', 'estado'].concat(ventas);
             if (this.vistaCV === 'compras') return ['mes', 'estado'].concat(compras);
-            return ['mes', 'estado'].concat(ventas.slice(0, 4), compras, existencia, ventas.slice(4));
+            return ['mes', 'estado'].concat(ventas.slice(0, 4), compras.slice(0, 4), existencia, ventas.slice(4), compras.slice(4));
         },
 
     },
@@ -1149,11 +1165,12 @@ export default {
         },
 
         // Clave SAT → nombre usado en este reporte (MAGNA / PREMIUM / DIESEL)
+        // En gasolinas manda el octanaje cuando viene (hay archivos con SP16/SP17 invertidos); si no, el subproducto
         productoCV(r) {
+            if (r.claveProducto === 'PR07' && r.octanaje) return r.octanaje >= 91 ? 'PREMIUM' : 'MAGNA';
             if (r.claveSubProducto === 'SP16') return 'MAGNA';
             if (r.claveSubProducto === 'SP17') return 'PREMIUM';
             if (r.claveSubProducto === 'SP18' || r.claveProducto === 'PR03') return 'DIESEL';
-            if (r.claveProducto === 'PR07') return (r.octanaje || 0) >= 91 ? 'PREMIUM' : 'MAGNA';
             return null;
         },
 
@@ -1179,6 +1196,7 @@ export default {
                 const comprasCV = suma('comprasVolumen');
                 const existenciaCV = suma('existenciaFinal');
                 const importeVentasCV = suma('ventasImporte');
+                const importeComprasCV = suma('comprasImporte');
                 const invFinalRegistrado = this.litrosMes(inventarioFinal, ru.nombreMes);
 
                 const difVentas = ventasCfdi - ventasCV;
@@ -1198,6 +1216,8 @@ export default {
                     invFinalRegistrado, existenciaCV, difExistencia, pctExistencia,
                     importeVentasCfdi: Number(ru.importeVentas || 0), importeVentasCV,
                     precioVentaCV: ventasCV ? importeVentasCV / ventasCV : 0,
+                    importeComprasCfdi: Number(ru.importeCompras || 0), importeComprasCV,
+                    precioCompraCV: comprasCV ? importeComprasCV / comprasCV : 0,
                     instalaciones: cv.map(r => r.claveInstalacion).join(', '),
                 };
             });
@@ -1209,6 +1229,7 @@ export default {
                 mes: 'TOTAL (meses con CV)', tieneCV: conCV.length > 0, esTotal: true,
                 ventasCfdi: t('ventasCfdi'), ventasCV: t('ventasCV'), comprasCfdi: t('comprasCfdi'), comprasCV: t('comprasCV'),
                 importeVentasCfdi: t('importeVentasCfdi'), importeVentasCV: t('importeVentasCV'),
+                importeComprasCfdi: t('importeComprasCfdi'), importeComprasCV: t('importeComprasCV'),
                 invFinalRegistrado: 0, existenciaCV: 0, difExistencia: 0, pctExistencia: 0,
             };
             total.difVentas = total.ventasCfdi - total.ventasCV;
@@ -1216,6 +1237,7 @@ export default {
             total.pctVentas = this.pctDif(total.difVentas, total.ventasCV);
             total.pctCompras = this.pctDif(total.difCompras, total.comprasCV);
             total.precioVentaCV = total.ventasCV ? total.importeVentasCV / total.ventasCV : 0;
+            total.precioCompraCV = total.comprasCV ? total.importeComprasCV / total.comprasCV : 0;
             filas.push(total);
             return filas;
         },
@@ -1258,12 +1280,12 @@ export default {
                 if (c === 'estado') return this.estadoFila(r);
                 if (c === 'instalaciones') return r.instalaciones || '';
                 if (c === 'ventasCfdi' || c === 'comprasCfdi') return L(r[c]);
-                if (c === 'importeVentasCfdi') return M(r[c]);
+                if (c === 'importeVentasCfdi' || c === 'importeComprasCfdi') return M(r[c]);
                 if (c === 'invFinalRegistrado') return r.esTotal ? '' : L(r[c]);
                 if (!r.tieneCV) return '—';
                 if (c === 'existenciaCV' || c === 'difExistencia') return r.esTotal ? '' : L(r[c]);
                 if (c === 'pctVentas' || c === 'pctCompras') return P(r[c]);
-                if (c === 'importeVentasCV' || c === 'precioVentaCV') return M(r[c]);
+                if (c === 'importeVentasCV' || c === 'precioVentaCV' || c === 'importeComprasCV' || c === 'precioCompraCV') return M(r[c]);
                 return L(r[c]);
             };
             const bloque = (titulo, datos) => [[titulo], cols.map(c => etiquetas[c])]

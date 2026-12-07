@@ -3,7 +3,7 @@
     <!-- Barra de archivo -->
     <div class="row items-center justify-between q-col-gutter-sm">
       <div class="col-12 col-md">
-        <div class="vc-label">Reporte mensual · JSON</div>
+        <div class="vc-label">Reporte mensual · {{ meta && meta.formato === 'XML' ? 'XML' : 'JSON' }}</div>
         <div class="text-h5 vc-display">Visor de Controles Volumétricos</div>
         <div class="vc-mono text-caption text-grey-7 ellipsis-2-lines">{{ nombreArchivo }}</div>
       </div>
@@ -30,13 +30,13 @@
             class="full-width">
       <q-card-section class="row items-center q-col-gutter-md">
         <div class="col-12 col-sm-auto">
-          <q-file v-model="archivo" dense outlined accept=".zip,.json,application/json,application/zip"
-                  label="Abrir ZIP o JSON" style="min-width: 220px" :loading="cargando" @input="abrir">
+          <q-file v-model="archivo" dense outlined accept=".zip,.json,.xml,application/json,application/zip,application/xml,text/xml"
+                  label="Abrir ZIP, JSON o XML" style="min-width: 220px" :loading="cargando" @input="abrir">
             <template v-slot:prepend><q-icon name="attach_file" /></template>
           </q-file>
         </div>
         <div class="col text-grey-7">
-          o arrastra aquí el archivo <span class="vc-mono">M_…_JSON.zip</span>. Se lee en tu navegador; no se sube a ningún lado.
+          o arrastra aquí el archivo <span class="vc-mono">M_…_JSON.zip</span> o <span class="vc-mono">M_…_XML.zip</span>. Se lee en tu navegador; no se sube a ningún lado.
         </div>
       </q-card-section>
     </q-card>
@@ -206,7 +206,7 @@
           <q-tab-panel name="json">
             <div class="row items-center q-gutter-sm q-mb-sm">
               <q-btn outline no-caps icon="content_copy" :label="textoCopiar" @click="copiar" />
-              <span class="text-caption text-grey-7">Vista resumida: cada lista muestra sus primeros 2 elementos.</span>
+              <span class="text-caption text-grey-7">Vista resumida: cada lista muestra sus primeros 2 elementos.<template v-if="meta && meta.formato === 'XML'"> El XML se muestra convertido a la estructura del JSON.</template></span>
             </div>
             <div class="vc-jsonbox"><pre class="vc-pre">{{ json }}</pre></div>
           </q-tab-panel>
