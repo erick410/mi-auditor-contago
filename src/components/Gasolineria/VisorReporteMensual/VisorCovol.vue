@@ -3,7 +3,7 @@
     <!-- Barra de archivo -->
     <div class="row items-center justify-between q-col-gutter-sm">
       <div class="col-12 col-md">
-        <div class="vc-label">Reporte mensual · JSON</div>
+        <div class="vc-label">Reporte mensual · {{ meta && meta.formato === 'XML' ? 'XML' : 'JSON' }}</div>
         <div class="text-h5 vc-display">Visor de Controles Volumétricos</div>
         <div class="vc-mono text-caption text-grey-7 ellipsis-2-lines">{{ nombreArchivo }}</div>
       </div>
@@ -11,6 +11,15 @@
         <q-chip v-if="meta" dense :color="meta.ejemplo ? 'orange-2' : 'green-2'" :text-color="meta.ejemplo ? 'orange-10' : 'green-10'">
           {{ meta.ejemplo ? 'Datos de ejemplo' : meta.sinNombre ? 'Reporte de la API' : 'Archivo cargado' }}
         </q-chip>
+        <!-- Histórico por año, mes y producto -->
+        <template v-if="datos && puedeGuardar">
+          <q-chip v-if="guardado" dense color="blue-1" text-color="blue-10" icon="cloud_done">
+            Guardado {{ guardado }}
+          </q-chip>
+          <q-btn :outline="!!guardado" :color="guardado ? 'grey-8' : 'primary'" no-caps dense class="q-px-sm"
+                 :icon="guardado ? 'sync' : 'save'" :label="guardado ? 'Reemplazar guardado' : 'Guardar en histórico'"
+                 :loading="guardando" @click="guardarResumen(!!guardado)" />
+        </template>
         <!-- <q-btn outline no-caps label="Ver ejemplo" @click="cargarEjemplo" /> -->
       </div>
     </div>
@@ -21,16 +30,21 @@
             class="full-width">
       <q-card-section class="row items-center q-col-gutter-md">
         <div class="col-12 col-sm-auto">
-          <q-file v-model="archivo" dense outlined accept=".zip,.json,application/json,application/zip"
-                  label="Abrir ZIP o JSON" style="min-width: 220px" :loading="cargando" @input="abrir">
+          <q-file v-model="archivo" dense outlined accept=".zip,.json,.xml,application/json,application/zip,application/xml,text/xml"
+                  label="Abrir ZIP, JSON o XML" style="min-width: 220px" :loading="cargando" @input="abrir">
             <template v-slot:prepend><q-icon name="attach_file" /></template>
           </q-file>
         </div>
         <div class="col text-grey-7">
-          o arrastra aquí el archivo <span class="vc-mono">M_…_JSON.zip</span>. Se lee en tu navegador; no se sube a ningún lado.
+          o arrastra aquí el archivo <span class="vc-mono">M_…_JSON.zip</span> o <span class="vc-mono">M_…_XML.zip</span>. Se lee en tu navegador; no se sube a ningún lado.
         </div>
       </q-card-section>
     </q-card>
+
+    <q-banner v-if="avisoGuardar" rounded class="bg-orange-1 text-orange-10">
+      <template v-slot:avatar><q-icon name="info" color="orange-8" /></template>
+      {{ avisoGuardar }}
+    </q-banner>
 
     <q-banner v-if="error" rounded class="bg-red-1 text-red-10">
       <template v-slot:avatar><q-icon name="error_outline" color="negative" /></template>
@@ -192,7 +206,7 @@
           <q-tab-panel name="json">
             <div class="row items-center q-gutter-sm q-mb-sm">
               <q-btn outline no-caps icon="content_copy" :label="textoCopiar" @click="copiar" />
-              <span class="text-caption text-grey-7">Vista resumida: cada lista muestra sus primeros 2 elementos.</span>
+              <span class="text-caption text-grey-7">Vista resumida: cada lista muestra sus primeros 2 elementos.<template v-if="meta && meta.formato === 'XML'"> El XML se muestra convertido a la estructura del JSON.</template></span>
             </div>
             <div class="vc-jsonbox"><pre class="vc-pre">{{ json }}</pre></div>
           </q-tab-panel>
@@ -203,9 +217,10 @@
 </template>
 
 <script>
+import axios from 'axios'
 import { copyToClipboard } from 'quasar'
 import {
-  leerArchivo, filas, revisar, jsonResumido, ejemplo, periodo,
+  leerArchivo, filas, revisar, jsonResumido, ejemplo, periodo, resumenGeneral,
   nombreProducto, colorProducto, num, litros, pesos, entero, EVENTOS, UNIDADES
 } from './covolMensual'
 
@@ -218,7 +233,13 @@ export default {
     /** Muestra el ejemplo al abrir. Pon false si el componente recibe el reporte por la prop `reporte`. */
     mostrarEjemplo: { type: Boolean, default: true },
     /** Opcional: un reporte ya cargado (objeto JSON), p. ej. la respuesta de /mensual/vista → reporte. */
-    reporte: { type: Object, default: null }
+    reporte: { type: Object, default: null },
+    /** Opcional. Sin él, el histórico se guarda en la base del RFC que trae el propio JSON (RfcContribuyente). */
+    rfc: { type: String, default: '' },
+    /** Ruta del controlador, después de rutaMongoStore. */
+    urlResumen: { type: String, default: 'Gasolineros/resumen' },
+    /** Guardar en automático al abrir un archivo, si ese mes aún no está guardado. */
+    guardarAlCargar: { type: Boolean, default: true }
   },
 
   data () {
@@ -234,7 +255,10 @@ export default {
       buscar: '',
       soloFuera: false,
       paginacion: { page: 1, rowsPerPage: 100 },
-      textoCopiar: 'Copiar JSON completo'
+      textoCopiar: 'Copiar JSON completo',
+      guardando: false,
+      guardado: '',          // fecha en que se guardó este mes, si ya existe
+      avisoGuardar: ''
     }
   },
 
@@ -305,7 +329,31 @@ export default {
         { name: 'comp', label: 'Componente', field: r => r.IdentificacionComponenteAlarma || '', align: 'left', classes: 'vc-wrap' }
       ]
     },
-    json () { return this.datos ? jsonResumido(this.datos) : '' }
+    json () { return this.datos ? jsonResumido(this.datos) : '' },
+    token () {
+      return this.$store.state.usuario
+    },
+    rutaAxios () {
+      return this.$store.state.rutaMongoStore
+    },
+    /** RFC de la empresa seleccionada (prop, o el del usuario en sesión). */
+    rfcEmpresa () {
+      return (this.rfc || (this.token && this.token.rfc) || '').trim().toUpperCase()
+    },
+    /** RFC en cuya base (erp_{rfc}) se guarda: el de la empresa seleccionada, o el del propio reporte. */
+    rfcActivo () {
+      return this.rfcEmpresa || ((this.datos && this.datos.RfcContribuyente) || '').trim().toUpperCase()
+    },
+    /** Solo reportes reales de la empresa seleccionada. */
+    puedeGuardar () {
+      if (!this.datos || !this.meta || this.meta.ejemplo || !this.rfcActivo) return false
+      return !this.rfcEmpresa || (this.datos.RfcContribuyente || '').toUpperCase() === this.rfcEmpresa
+    },
+    /** rutaMongoStore + Gasolineros/resumen/{rfc}, con o sin "/" al final de la ruta base. */
+    urlHistorico () {
+      const base = (this.rutaAxios || '').replace(/\/+$/, '')
+      return `${base}/${this.urlResumen.replace(/^\/+/, '')}/${this.rfcActivo}`
+    }
   },
 
   watch: {
@@ -362,6 +410,60 @@ export default {
       this.prod = 0
       this.tab = 'entregas'
       this.reiniciarTabla()
+      this.revisarGuardado()
+    },
+
+    // ---------- Histórico ----------
+    async revisarGuardado () {
+      this.guardado = ''
+      this.avisoGuardar = ''
+      if (!this.datos || !this.meta || this.meta.ejemplo) return
+      if (!this.puedeGuardar) {
+        this.avisoGuardar = `Este reporte es del RFC ${this.datos.RfcContribuyente} y la empresa seleccionada es ${this.rfcEmpresa}: no se guarda en el histórico.`
+        return
+      }
+      try {
+        const { data } = await axios.get(`${this.urlHistorico}/periodos`, { params: { clave: this.datos.ClaveInstalacion } })
+        const ya = (data || []).find(x => x.periodo === this.per)
+        if (ya) this.guardado = new Date(ya.cargadoEn).toLocaleDateString('es-MX')
+        else if (this.guardarAlCargar && !this.meta.sinNombre) await this.guardarResumen(false)
+      } catch (e) {
+        this.avisoGuardar = 'No se pudo consultar el histórico: ' + this.mensajeError(e)
+      }
+    },
+    async guardarResumen (reemplazar) {
+      if (reemplazar) {
+        const ok = await new Promise(resolve => {
+          this.$q.dialog({
+            title: 'Reemplazar el histórico',
+            message: `Ya hay datos guardados de ${this.datos.ClaveInstalacion} ${this.per}. ¿Reemplazarlos con los de este archivo?`,
+            cancel: { label: 'Cancelar', flat: true, noCaps: true },
+            ok: { label: 'Reemplazar', color: 'primary', noCaps: true },
+            persistent: true
+          }).onOk(() => resolve(true)).onCancel(() => resolve(false))
+        })
+        if (!ok) return
+      }
+      this.guardando = true
+      try {
+        const productos = resumenGeneral(this.datos, this.meta, this.revisiones)
+        const { data } = await axios.post(this.urlHistorico, {
+          nombreArchivo: this.meta.sinNombre ? null : (this.meta.nombreInterno || this.meta.nombreZip),
+          usuario: (this.token && (this.token.nombre || this.token.usuario)) || null,
+          productos
+        })
+        this.guardado = new Date().toLocaleDateString('es-MX')
+        this.$q.notify({ type: 'positive', message: `Histórico guardado: ${data.guardados} producto(s) de ${data.periodo}` })
+        this.$emit('guardado', data)
+      } catch (e) {
+        this.$q.notify({ type: 'negative', message: 'No se pudo guardar el histórico: ' + this.mensajeError(e) })
+      } finally {
+        this.guardando = false
+      }
+    },
+    mensajeError (e) {
+      const d = e && e.response && e.response.data
+      return (d && (d.error || d.title)) || (e && e.message) || String(e)
     },
     elegir (i) {
       this.prod = i
