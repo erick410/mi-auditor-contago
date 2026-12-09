@@ -130,21 +130,24 @@
         </div>
         <div class="ce-step__content">
           <div class="ce-step__status">
-            <span class="ce-dot ce-dot--ok"></span>
-            <span class="text-green-8" style="font-size: 11px; font-weight: 500">Listo para conciliar</span>
+            <span :class="['ce-dot', conciliando ? 'ce-dot--warn' : 'ce-dot--ok']"></span>
+            <span :class="conciliando ? 'text-orange-9' : 'text-green-8'" style="font-size: 11px; font-weight: 500">
+              {{ conciliando ? textoConciliacion : 'Listo para conciliar' }}
+            </span>
           </div>
+          <q-linear-progress v-if="conciliando" :value="progresoConciliacion" color="green-7" rounded size="6px" />
           <div class="row q-col-gutter-sm" style="align-items: center">
             <div class="col-4">
-              <q-select dense outlined v-model="selectedMes" :options="itemsMes" label="Mes" hide-bottom-space
-                class="full-width" />
+              <q-select dense outlined v-model="selectedMes" :options="itemsMes" label="Mes"
+                hide-bottom-space class="full-width" :disable="conciliando" />
             </div>
             <div class="col-4">
               <q-btn unelevated color="green-1" text-color="green-9" icon="mdi-database-import" label="Conciliar mes"
-                :loading="dialog" @click="Conciliar" class="full-width" />
+                :loading="conciliando" :disable="conciliando" @click="Conciliar" class="full-width" />
             </div>
             <div class="col-4">
               <q-btn unelevated color="green-1" text-color="green-9" icon="mdi-database-sync" label="Todo el año"
-                :loading="dialog" @click="ConciliarPeriodo" class="full-width" />
+                :loading="conciliando" :disable="conciliando" @click="ConciliarPeriodo" class="full-width" />
             </div>
           </div>
         </div>
@@ -356,6 +359,10 @@ export default {
       //PARA LA CONCILIACION
       fechaInicio: null,
       fechaFin: null,
+
+      conciliando: false,
+      jobConciliacion: null,
+      timerConciliacion: null,
     };
   },
 
@@ -382,11 +389,25 @@ export default {
         total: this.itemsDescargas.reduce((s, r) => s + r.total, 0),
       }
     },
+        progresoConciliacion() {
+      const j = this.jobConciliacion;
+      return j && j.total ? j.procesados / j.total : 0;
+    },
+    textoConciliacion() {
+      const j = this.jobConciliacion;
+      if (!j) return "Conciliando...";
+      const mes = j.mesActual ? ` ${j.mesActual}` : "";
+      return `Conciliando${mes} (${j.procesados}/${j.total})`;
+    },
   },
-  created() {
-    this.GetReporte();
-    this.GetPendientes();
-  },
+ created() {
+  this.GetReporte();
+  this.GetPendientes();
+  this.RevisarConciliacionActiva();
+},
+beforeDestroy() {
+  this.DetenerPolling();
+},
 
   methods: {
     // ── Paso 1: Sincronización ───────────────────────────────
@@ -423,63 +444,101 @@ export default {
 
     // ── Paso 2: Conciliación ─────────────────────────────────
 
-    async Conciliar() {
-      if (!this.selectedMes) {
-        this.$q.notify({
-          type: "warning",
-          message: "Selecciona un mes primero.",
-        });
-        return;
-      }
-      this.dialog = true;
-      let mes = this.selectedMes.label.toLowerCase();
-      try {
-        let response = await axios.post(
-          this.rutaDescargas +
-          "/Descargas/PostComprobantesMongoAsync/" +
-          this.token.rfc +
-          "/" +
-          this.selectedAnio +
-          "/" +
-          mes +
-          "/Emitido"
-        );
-        this.dialog = false;
-      } catch (error) {
-        console.log(error);
-        this.dialog = false;
-      }
-    },
+   Conciliar() {
+  if (!this.selectedMes) {
+    this.$q.notify({ type: "warning", message: "Selecciona un mes primero." });
+    return;
+  }
+  this.IniciarConciliacion([this.selectedMes.label.toLowerCase()]);
+},
 
-    async ConciliarPeriodo() {
-      let meses = this.itemsMes;
-      for (let element of meses) {
-        let mes = element.label.toLowerCase();
-        this.$q.loading.show({
-          spinner: QSpinnerCube,
-          spinnerColor: "purple",
-          spinnerSize: 140,
-          message: "Conciliando " + mes + "...",
-          messageColor: "white",
-        });
-        try {
-          let response = await axios.post(
-            this.rutaDescargas +
-            "Descargas/PostComprobantesMongoAsync/" +
-            this.token.rfc +
-            "/" +
-            this.selectedAnio +
-            "/" +
-            mes +
-            "/Emitido"
-          );
-        } catch (error) {
-          console.log(error);
-          this.$q.loading.hide();
-        }
-      }
-      this.$q.loading.hide();
-    },
+ConciliarPeriodo() {
+  this.IniciarConciliacion(this.itemsMes.map((m) => m.label.toLowerCase()));
+},
+
+async IniciarConciliacion(meses) {
+  if (this.conciliando) return;
+  this.conciliando = true;
+  try {
+    const { data } = await axios.post(this.rutaDescargas + "Descargas/IniciarConciliacion", {
+      rfc: this.token.rfc,
+      año: String(this.selectedAnio),
+      tipo: "Emitido",
+      meses,
+    });
+    this.jobConciliacion = data;
+    this.ProgramarPolling();
+  } catch (err) {
+    if (err?.response?.status === 409) {
+      // Ya había una corriendo: nos enganchamos a esa
+      this.jobConciliacion = err.response.data;
+      this.$q.notify({ type: "info", message: "Ya hay una conciliación en curso." });
+      this.ProgramarPolling();
+      return;
+    }
+    this.conciliando = false;
+    this.$q.notify({
+      type: "negative",
+      message: err?.response?.data?.error || "No se pudo iniciar la conciliación.",
+    });
+  }
+},
+
+ProgramarPolling(ms = 3000) {
+  this.DetenerPolling();
+  this.timerConciliacion = setTimeout(this.ConsultarEstadoConciliacion, ms);
+},
+
+DetenerPolling() {
+  if (this.timerConciliacion) {
+    clearTimeout(this.timerConciliacion);
+    this.timerConciliacion = null;
+  }
+},
+
+async ConsultarEstadoConciliacion() {
+  if (!this.jobConciliacion) return;
+  try {
+    const { data } = await axios.get(
+      this.rutaDescargas + `Descargas/EstadoConciliacion/${this.jobConciliacion.id}`
+    );
+    this.jobConciliacion = data;
+
+    if (data.estado === "EnProceso") {
+      this.ProgramarPolling();
+      return;
+    }
+
+    this.conciliando = false;
+    if (data.estado === "Completado") {
+      this.$q.notify({ type: "positive", message: "Conciliación terminada." });
+      this.GetReporte();
+    } else {
+      this.$q.notify({ type: "negative", message: data.mensaje || "Error en la conciliación." });
+    }
+  } catch (err) {
+    if (err?.response?.status === 404) {
+      // El servidor se reinició y el job se perdió
+      this.conciliando = false;
+      this.$q.notify({ type: "warning", message: "Se perdió el seguimiento de la conciliación. Vuelve a ejecutarla." });
+      return;
+    }
+    this.ProgramarPolling(5000); // error de red: reintenta
+  }
+},
+
+async RevisarConciliacionActiva() {
+  try {
+    const { data } = await axios.get(
+      this.rutaDescargas + `Descargas/ConciliacionActiva/${this.token.rfc}/Emitido`
+    );
+    if (data && data.id) {
+      this.jobConciliacion = data;
+      this.conciliando = true;
+      this.ProgramarPolling();
+    }
+  } catch (_) {}
+},
 
     // ── Reporte ──────────────────────────────────────────────
     async GetReporte() {
