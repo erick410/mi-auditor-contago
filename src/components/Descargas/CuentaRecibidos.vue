@@ -464,7 +464,7 @@ async IniciarConciliacion(meses) {
     const { data } = await axios.post(this.rutaDescargas + "Descargas/IniciarConciliacion", {
       rfc: this.token.rfc,
       año: String(this.selectedAnio),
-      tipo: "Emitido",
+      tipo: "Recibido",
       meses,
     });
     this.jobConciliacion = data;
@@ -531,7 +531,7 @@ async ConsultarEstadoConciliacion() {
     async RevisarConciliacionActiva() {
       try {
         const { data } = await axios.get(
-          this.rutaDescargas + `Descargas/ConciliacionActiva/${this.token.rfc}/Emitido`
+          this.rutaDescargas + `Descargas/ConciliacionActiva/${this.token.rfc}/Recibido`
         );
         if (data && data.id) {
           this.jobConciliacion = data;
