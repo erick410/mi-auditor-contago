@@ -14,9 +14,6 @@
                 <q-btn flat round color="grey-8" icon="mdi-refresh" :loading="cargando" @click="Cargar">
                     <q-tooltip content-style="font-size: 13px">Recargar</q-tooltip>
                 </q-btn>
-                <q-btn push no-caps color="red-8" icon="mdi-cloud-download-outline"
-                    :label="seleccion.length ? 'Solicitar ' + seleccion.length + ' mes(es)' : 'Solicitar meses'"
-                    :disable="!seleccion.length" :loading="solicitando" @click="Solicitar(seleccion.filter(f => PuedeSolicitar(f)).map(f => f.mes))" />
             </div>
         </div>
 
@@ -36,16 +33,9 @@
 
         <!-- TABLA DE MESES -->
         <q-table flat bordered dense :data="meses" :columns="columns" row-key="mes" :pagination="{ rowsPerPage: 12 }"
-            hide-bottom selection="multiple" :selected.sync="seleccion" :loading="cargando">
-            <template v-slot:header-selection="scope">
-                <q-checkbox v-model="scope.selected" dense />
-            </template>
+            hide-bottom :loading="cargando">
             <template v-slot:body="props">
                 <q-tr :props="props">
-                    <q-td auto-width>
-                        <q-checkbox v-if="PuedeSolicitar(props.row)" v-model="props.selected" dense />
-                    </q-td>
-
                     <q-td key="mes" :props="props" class="text-weight-medium">{{ props.row.nombreMes }}</q-td>
 
                     <!-- SOLICITUD -->
@@ -141,9 +131,12 @@
                             <q-tooltip content-style="font-size: 13px">Descargar ZIP</q-tooltip>
                         </q-btn>
                         <q-btn v-if="PuedeSolicitar(props.row)" flat round dense color="red-8" icon="mdi-cloud-download-outline"
-                            :loading="solicitando && solicitandoMes === props.row.mes" @click="Solicitar([props.row.mes])">
+                            :loading="solicitando && solicitandoMes === props.row.mes" :disable="solicitando" @click="Solicitar([props.row.mes])">
                             <q-tooltip content-style="font-size: 13px">{{ props.row.solicitud ? 'Volver a solicitar' : 'Solicitar' }}</q-tooltip>
                         </q-btn>
+                        <span v-else-if="MesSinTerminar(props.row)" class="text-caption text-grey-6">
+                            {{ MesActual(props.row) ? 'Mes en curso' : 'Mes futuro' }}
+                        </span>
                     </q-td>
                 </q-tr>
             </template>
@@ -201,7 +194,6 @@ export default {
             anio: anioActual,
             anios,
             meses: [],
-            seleccion: [],
             cargando: false,
             solicitando: false,
             solicitandoMes: null,
@@ -257,7 +249,6 @@ export default {
             try {
                 const { data } = await axios.get(this.url + '/' + this.anio)
                 this.meses = data
-                this.seleccion = []
                 this.RevisarSondeo()
             } catch (e) {
                 this.Error('No se pudieron cargar las solicitudes', e)
@@ -266,9 +257,18 @@ export default {
             }
         },
 
-        PuedeSolicitar(fila) {
+        // Solo meses que ya terminaron: el mes en curso (hoy diciembre) y los futuros no se pueden solicitar
+        MesSinTerminar(fila) {
             const hoy = new Date()
-            if (this.anio === hoy.getFullYear() && fila.mes >= hoy.getMonth() + 1) return false   // el mes no ha terminado
+            const anio = Number(this.anio)
+            return anio > hoy.getFullYear() || (anio === hoy.getFullYear() && fila.mes >= hoy.getMonth() + 1)
+        },
+        MesActual(fila) {
+            const hoy = new Date()
+            return Number(this.anio) === hoy.getFullYear() && fila.mes === hoy.getMonth() + 1
+        },
+        PuedeSolicitar(fila) {
+            if (this.MesSinTerminar(fila)) return false
             return !fila.solicitud || fila.solicitud.status !== 'procesando'
         },
         TieneMensual(fila) {
