@@ -138,15 +138,17 @@
                         </q-item-section>
                     </q-item>
                     <q-separator />
-                    <q-item active clickable v-ripple @click="irHidrocarburos">
-                        <q-item-section avatar>
-                            <q-icon name="mdi-package-down" />
-                        </q-item-section>
-                        <q-item-section>
-                            Descarga Reporte Mensual Hidrocarburos
-                        </q-item-section>
-                    </q-item>
-                    <q-separator />
+                    <template v-if="esGasolinero">
+                        <q-item active clickable v-ripple @click="irHidrocarburos">
+                            <q-item-section avatar>
+                                <q-icon name="mdi-package-down" />
+                            </q-item-section>
+                            <q-item-section>
+                                Descarga Reporte Mensual Hidrocarburos
+                            </q-item-section>
+                        </q-item>
+                        <q-separator />
+                    </template>
                 </q-list>
             </q-scroll-area>
         </q-drawer>
@@ -198,6 +200,12 @@ export default {
         logueado() { return this.$store.state.usuario },
         token() { return this.$store.state.usuario },
         rutaAxios() { return this.$store.state.rutaMongoStore },
+        esGasolinero() { return this.$store.state.usuario.tipo === 'Gasolinera' },
+            fechaHoy() {
+            return new Date().toLocaleDateString('es-MX', {
+                weekday: 'long', year: 'numeric', month: 'long', day: 'numeric'
+            })
+        },
     },
     created() {
         this.getSolicitudes()
