@@ -138,6 +138,15 @@
                         </q-item-section>
                     </q-item>
                     <q-separator />
+                    <q-item active clickable v-ripple @click="irHidrocarburos">
+                        <q-item-section avatar>
+                            <q-icon name="mdi-package-down" />
+                        </q-item-section>
+                        <q-item-section>
+                            Descarga Reporte Mensual Hidrocarburos
+                        </q-item-section>
+                    </q-item>
+                    <q-separator />
                 </q-list>
             </q-scroll-area>
         </q-drawer>
@@ -239,6 +248,9 @@ export default {
         },
         irDescargasAnual(){
             this.$router.push({ name: 'DescargasAnuales' })
+        },
+        irHidrocarburos(){
+            this.$router.push({ name: 'DescargasHidrocarburos' })
         },
         async getSolicitudes() {
             try {
