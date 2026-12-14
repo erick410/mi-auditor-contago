@@ -280,6 +280,12 @@ export function filas (seccion, esRecepcion) {
     if (c.Aclaracion) aclaraciones.push(c.Aclaracion)
     for (const n of (c.Nacional || [])) {
       for (const x of (n.CFDIs || [])) {
+        const vol = num(get(x, 'VolumenDocumentado.ValorNumerico', 0))
+        const pvap = num(x.PrecioDeVentaAlPublico)
+        const pv = num(x.PrecioVenta)
+        // Hay proveedores que ponen el precio por litro en PrecioDeVentaAlPublico y el importe en PrecioVenta
+        // (al revés de lo usual). Se detecta renglón por renglón: el importe es el que da precio × litros.
+        const invertido = !esRecepcion && vol > 0 && pv > 0 && Math.abs(pvap * vol - pv) <= Math.max(1, pv * 0.01)
         rows.push({
           i: rows.length,
           rfc: n.RfcClienteOProveedor,
@@ -287,10 +293,11 @@ export function filas (seccion, esRecepcion) {
           uuid: x.Cfdi,
           tipo: x.TipoCfdi,
           fecha: x.FechaYHoraTransaccion || '',
-          vol: num(get(x, 'VolumenDocumentado.ValorNumerico', 0)),
+          vol,
           um: get(x, 'VolumenDocumentado.UnidadDeMedida', ''),
-          precio: num(x.PrecioVenta),
-          importe: esRecepcion ? num(x.PrecioCompra) : num(x.PrecioDeVentaAlPublico),
+          precio: invertido ? pvap : pv,
+          importe: esRecepcion ? num(x.PrecioCompra) : (invertido ? pv : pvap),
+          invertido,
           nodo: n
         })
       }
@@ -371,18 +378,37 @@ export function revisar (d, meta) {
       const comps = s.Complemento || []
       const nNac = comps.reduce((a, c) => a + ((c.Nacional && c.Nacional.length) || 0), 0)
       if (!comps.length) add('error', `${id} ${k}: sin Complemento (obligatorio en el mensual).`)
-      if (num(s.TotalDocumentosMes) !== nNac) add('error', `${id} ${k}: TotalDocumentosMes ${s.TotalDocumentosMes} ≠ ${nNac} nodos Nacional.`)
+      // Unos generadores cuentan nodos Nacional y otros CFDI distintos: se acepta cualquiera de los dos
+      const nUuid = new Set(rows.map(x => x.uuid)).size
+      if (num(s.TotalDocumentosMes) !== nNac && num(s.TotalDocumentosMes) !== nUuid) {
+        add('error', `${id} ${k}: TotalDocumentosMes ${s.TotalDocumentosMes} no coincide ni con los ${nNac} nodos Nacional ni con los ${nUuid} CFDI distintos.`)
+      }
+      const desglosado = rows.length > nUuid
       if (num(s[tot]) === 0 && !aclaraciones.length) add('error', `${id} ${k}: sin operaciones y sin Aclaracion.`)
 
       const sv = rows.reduce((a, x) => a + x.vol, 0)
       const si = rows.reduce((a, x) => a + x.importe, 0)
       const vt = num(get(s, suma + '.ValorNumerico', 0))
       const it = num(s[imp])
-      if (Math.abs(sv - vt) > 0.01) add(aclaraciones.length ? 'aviso' : 'error', `${id} ${k}: suma de CFDIs ${litros(sv)} L ≠ total ${litros(vt)} L${aclaraciones.length ? ' (hay aclaración)' : ''}.`)
+      if (Math.abs(sv - vt) > 0.01) add(aclaraciones.length || desglosado ? 'aviso' : 'error', `${id} ${k}: suma de CFDIs ${litros(sv)} L ≠ total ${litros(vt)} L${aclaraciones.length ? ' (hay aclaración)' : ''}.`)
       if (Math.abs(si - it) > 1) add('aviso', `${id} ${k}: suma de importes ${pesos(si)} ≠ total ${pesos(it)}.`)
 
-      const fuera = rows.filter(x => x.fecha && !x.fecha.startsWith(per)).length
-      if (fuera) add('aviso', `${id} ${k}: ${entero(fuera)} CFDIs con fecha fuera de ${per}.`)
+      const fueraRows = rows.filter(x => x.fecha && !x.fecha.startsWith(per))
+      const fuera = fueraRows.length
+      if (fuera) {
+        const volFuera = fueraRows.reduce((a, x) => a + x.vol, 0)
+        add('aviso', `${id} ${k}: ${entero(fuera)} registros con fecha fuera de ${per} que suman ${litros(volFuera)} L.`)
+      }
+      const unicos = new Set(rows.map(x => x.uuid)).size
+      if (rows.length > unicos) {
+        add('aviso', `${id} ${k}: ${entero(rows.length)} registros de solo ${entero(unicos)} CFDI distintos. ` +
+          'El archivo desglosa cada despacho bajo su factura (global); por eso la suma de los CFDI no es el total de la sección. ' +
+          'Las tarjetas y el histórico usan los totales de la sección.')
+      }
+      const invertidos = rows.filter(x => x.invertido).length
+      if (invertidos) {
+        add('aviso', `${id} ${k}: ${entero(invertidos)} registros traen el precio por litro en PrecioDeVentaAlPublico y el importe en PrecioVenta; se leyeron así.`)
+      }
       const malos = rows.filter(x => x.uuid && !UUID_RX.test(x.uuid)).length
       if (malos) add('error', `${id} ${k}: ${malos} UUID con formato inválido.`)
 

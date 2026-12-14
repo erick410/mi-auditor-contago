@@ -60,6 +60,7 @@ import Retenciones from "../components/Descargas/Retenciones.vue"
 import DescargasConstancia from "../components/Descargas/DescargasConstancia.vue"
 import DescargasOpinion from "../components/Descargas/DescargasOpinion.vue"
 import DescargasAnuales from "../components/Descargas/DescargasAnuales.vue"
+import DescargasHidrocarburos from "..//components/Gasolineria/VisorReporteMensual/SolicitudesSatCovol.vue"
 
 import MainPagosMensuales from "../components/PagosMensuales/MainPagosMensuales.vue";
 import PagosMensuales from "../components/PagosMensuales/PagosMensuales.vue";
@@ -756,6 +757,12 @@ const routes = [
         path: "DescargasAnuales",
         component: DescargasAnuales,
         name: "DescargasAnuales",
+        meta: { Administrador: true, Gasolinero: true },
+      },
+      {
+        path: "DescargasHidrocarburos",
+        component: DescargasHidrocarburos,
+        name: "DescargasHidrocarburos",
         meta: { Administrador: true, Gasolinero: true },
       },
     ],
