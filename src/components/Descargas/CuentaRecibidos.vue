@@ -66,6 +66,89 @@
       </q-card>
     </q-dialog>
 
+    <!-- DIALOG DESCARGA XML / PDF (solo vigentes) -->
+    <q-dialog v-model="dialogZip" :persistent="zip.ocupado" transition-show="scale" transition-hide="scale">
+      <q-card style="min-width: 520px; max-width: 600px">
+        <q-card-section class="bg-primary text-white q-py-sm row items-center">
+          <div class="text-subtitle1" style="font-weight: 600">Descargar XML y PDF — {{ zip.mes }} {{ selectedAnio }}</div>
+          <q-space />
+          <q-btn v-if="!zip.ocupado" flat round dense icon="close" v-close-popup />
+        </q-card-section>
+
+        <q-card-section v-if="zip.cargando" class="text-center q-pa-lg">
+          <q-spinner-dots color="primary" size="32px" />
+          <div class="text-caption text-grey-7">Contando los comprobantes vigentes del mes...</div>
+        </q-card-section>
+
+        <template v-else>
+          <!-- TIPOS -->
+          <q-card-section class="q-pb-sm">
+            <div class="text-caption text-grey-8 q-mb-xs">Comprobantes vigentes</div>
+            <div v-for="g in zip.grupos" :key="g.tipo" class="row items-center no-wrap">
+              <q-checkbox v-model="zip.tipos" :val="g.tipo" dense :disable="zip.ocupado || zip.parte > 0" :label="NombreTipo(g.tipo)" />
+              <q-space />
+              <span class="text-caption">{{ FormatoMiles(g.cantidad) }}</span>
+            </div>
+            <div v-if="!zip.grupos.length" class="text-caption text-grey-6">No hay comprobantes vigentes en el mes.</div>
+          </q-card-section>
+          <q-separator />
+
+          <!-- CONTENIDO Y DESCARGA -->
+          <q-card-section class="q-gutter-y-sm">
+            <div class="text-caption text-grey-8">Contenido del ZIP</div>
+            <q-option-group v-model="zip.contenido" inline dense :disable="zip.ocupado || zip.parte > 0"
+              :options="[{ label: 'XML', value: 'xml' }, { label: 'PDF', value: 'pdf' }, { label: 'XML y PDF', value: 'ambos' }]" />
+
+            <div v-if="zip.contenido === 'xml'" class="text-caption text-grey-7">
+              {{ FormatoMiles(totalTipos) }} XML en un solo ZIP, armado en el servidor.
+              Si alguno no está en disco va listado en FALTANTES.txt.
+            </div>
+            <template v-else>
+              <div class="row items-center q-gutter-md">
+                <q-select v-model="zip.tamParte" :options="[500, 1000, 2000]" label="Por ZIP" dense outlined
+                  style="width: 110px" :disable="zip.ocupado || zip.parte > 0" />
+              </div>
+              <div class="text-caption text-grey-7">
+                {{ FormatoMiles(totalPdf) }} comprobantes<span v-if="partesPdf > 1"> en {{ partesPdf }} ZIP de hasta {{ FormatoMiles(zip.tamParte) }}</span>.
+                Cada ZIP trae {{ zip.contenido === 'ambos' ? 'las carpetas XML/ y PDF/ de los mismos comprobantes' : 'la carpeta PDF/' }}.
+                Los PDF se generan en el navegador.
+              </div>
+            </template>
+
+            <div v-if="zip.etapa || zip.parte > 0">
+              <q-linear-progress :value="ValorProgreso" :indeterminate="zip.etapa === 'xml' && !zip.xmlProgreso"
+                color="green-7" rounded size="6px" />
+              <div class="text-caption text-grey-8 q-mt-xs">
+                <template v-if="zip.etapa === 'xml'">Armando el ZIP de XML en el servidor...</template>
+                <template v-else-if="zip.etapa === 'xmlParte'">ZIP {{ zip.parte + 1 }} de {{ partesPdf }}: trayendo los XML...</template>
+                <template v-else-if="zip.etapa === 'pdf'">ZIP {{ zip.parte + 1 }} de {{ partesPdf }}: PDF {{ FormatoMiles(zip.pdfHechos) }}/{{ FormatoMiles(zip.pdfTotal) }}</template>
+                <template v-else-if="zip.etapa === 'comprimir'">ZIP {{ zip.parte + 1 }} de {{ partesPdf }}: comprimiendo...</template>
+                <template v-else>{{ zip.parte }} de {{ partesPdf }} ZIP descargado(s)</template>
+                <span v-if="zip.errores" class="text-red-8"> · {{ zip.errores }} con error (ERRORES.txt)</span>
+              </div>
+            </div>
+          </q-card-section>
+
+          <q-card-actions align="right">
+            <q-btn v-if="zip.etapa === 'pdf'" flat no-caps color="red-8" label="Detener" @click="zip.cancelar = true" />
+            <q-btn v-if="zip.parte > 0 && !zip.ocupado" flat no-caps color="grey-8" label="Empezar de nuevo" @click="ReiniciarPdf" />
+            <template v-if="zip.contenido === 'xml'">
+              <q-btn unelevated no-caps color="green-8" icon="mdi-download" label="Descargar ZIP"
+                :loading="zip.ocupado" :disable="!totalTipos" @click="DescargarXml" />
+            </template>
+            <template v-else>
+              <q-btn v-if="partesPdf > 1" unelevated no-caps color="green-8" icon="mdi-download"
+                :label="zip.terminado ? 'Listo' : 'ZIP ' + (zip.parte + 1)"
+                :loading="zip.ocupado && !zip.todas" :disable="zip.ocupado || !totalPdf || zip.terminado" @click="DescargarParte" />
+              <q-btn unelevated no-caps color="green-10" icon="mdi-download-multiple"
+                :label="partesPdf > 1 ? 'Todos los ZIP' : (zip.terminado ? 'Listo' : 'Descargar ZIP')"
+                :loading="zip.todas" :disable="zip.ocupado || !totalPdf || zip.terminado" @click="DescargarTodas" />
+            </template>
+          </q-card-actions>
+        </template>
+      </q-card>
+    </q-dialog>
+
     <!-- ── FILTROS ── -->
     <div class="ce-filters">
       <div style="display: flex; align-items: flex-end; gap: 8px; flex-wrap: wrap">
@@ -175,6 +258,10 @@
                   <q-btn flat dense round color="green-9" icon="mdi-table" @click="ConciliaSat(props.row)">
                     <q-tooltip>Verificar contra el SAT</q-tooltip>
                   </q-btn>
+                  <q-btn flat dense round color="blue-9" icon="mdi-folder-zip-outline" :disable="!props.row.total"
+                    @click="AbrirZip(props.row)">
+                    <q-tooltip>Descargar XML y PDF del mes</q-tooltip>
+                  </q-btn>
                 </q-td>
                 <q-td key="mes" :props="props">{{ props.row.mes }}</q-td>
                 <q-td key="ingreso" :props="props" class="text-right">{{
@@ -222,6 +309,18 @@ import ChartComponent from "../Graficas/ChartComponent.vue";
 import { QSpinnerCube } from "quasar";
 import ConsultaComprobantes from "../DescargasScraper/Consultacomprobantes.vue";
 import DescargaComprobantes from "../DescargasScraper/Descargacomprobantes .vue";
+import JSZip from "jszip";
+// ⚠ Las mismas funciones de PDF que usas en el componente de comprobantes recibidos (ajusta las rutas):
+import pdfComprobante from "../../pdf/pdfComprobante.js";
+import { Pago20Base64 } from "../../components/Pdf/ComprobantePagoBase64.js";
+import { CartaPorte30Base64 } from "../../components/Pdf/CartaPorte30Base64.js";
+import { ComercioExterior20 } from "../../components/Pdf/ComercioExterior20.js";
+import { generarCodigoQR } from "../../components/Pdf/qrcodeGenerator.js";
+
+const ORIGEN = "Recibidos";
+// Misma API de la que lees el comprobante completo para el PDF
+const RUTA_COMPROBANTE = "https://api-beta-erp.contago.com.mx/api/Comprobantes/GetComprobanteAsync/";
+const COLECCIONES = { I: "comprobantes_recibidos", E: "comprobantes_recibidos", P: "comprobantes_pagos_recibidos", N: "comprobantes_nomina_recibidos" };
 
 export default {
   name: "CuentaRecibidos",
@@ -364,6 +463,19 @@ export default {
       conciliando: false,
       jobConciliacion: null,
       timerConciliacion: null,
+
+      // DESCARGA XML / PDF
+      dialogZip: false,
+      zip: {
+        mes: "", numMes: 0, grupos: [], tipos: [], cargando: false, ocupado: false, etapa: "",
+        xmlProgreso: 0,
+        contenido: "ambos",               // xml | pdf | ambos
+        sinPublico: false, tamParte: 1000,
+        parte: 0, terminado: false, todas: false, cancelar: false,
+        cola: [], cursor: null,           // por dónde va la paginación: tipos pendientes y "siguiente" del tipo actual
+        pdfHechos: 0, pdfTotal: 0, errores: 0,
+      },
+      ObjLogo: null,   // ⚠ logo para el PDF: cárgalo igual que en CuentaEmitidos
     };
   },
 
@@ -376,6 +488,29 @@ export default {
     },
     rutaDescargas() {
       return this.$store.state.rutaDescargas;
+    },
+    // FoliosMesController: resumen, páginas de folios y ZIP de XML
+    rutaFolios() {
+      return this.$store.state.rutaMongoStore + "FoliosMes/";
+    },
+
+    empresa() {
+      return this.$store.state.empresaStore || {};
+    },
+    totalTipos() {
+      return this.zip.grupos.filter((g) => this.zip.tipos.indexOf(g.tipo) >= 0).reduce((a, g) => a + g.cantidad, 0);
+    },
+    totalPdf() {
+      return this.zip.grupos.filter((g) => this.zip.tipos.indexOf(g.tipo) >= 0)
+        .reduce((a, g) => a + g.cantidad - (this.zip.sinPublico ? g.publicoGeneral : 0), 0);
+    },
+    ValorProgreso() {
+      if (this.zip.etapa === "xml") return this.zip.xmlProgreso;
+      if (this.zip.etapa === "pdf") return this.zip.pdfTotal ? this.zip.pdfHechos / this.zip.pdfTotal : 0;
+      return this.partesPdf ? this.zip.parte / this.partesPdf : 0;
+    },
+    partesPdf() {
+      return Math.ceil(this.totalPdf / this.zip.tamParte) || 0;
     },
 
     totalAnual() {
@@ -791,6 +926,246 @@ async ConsultarEstadoConciliacion() {
         );
       } catch (err) {
         console.error(err);
+      }
+    },
+
+    // ── Descarga XML / PDF (solo vigentes) ───────────────────
+    NombreTipo(t) {
+      return { I: "Ingresos", E: "Notas de crédito", P: "Pagos", N: "Nómina" }[t] || t;
+    },
+    NombreMesNum() {
+      return String(this.zip.numMes).padStart(2, "0");
+    },
+    Guardar(blob, nombre) {
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = nombre;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 3000);
+    },
+    async MensajeError(err, porDefecto) {
+      const d = err && err.response && err.response.data;
+      if (d instanceof Blob) {
+        try { return JSON.parse(await d.text()).error || porDefecto; } catch (_) { return porDefecto; }
+      }
+      return (d && d.error) || porDefecto;
+    },
+
+    async AbrirZip(item) {
+      const meses = ["ENERO", "FEBRERO", "MARZO", "ABRIL", "MAYO", "JUNIO", "JULIO", "AGOSTO", "SEPTIEMBRE", "OCTUBRE", "NOVIEMBRE", "DICIEMBRE"];
+      this.zip.mes = item.mes;
+      this.zip.numMes = meses.indexOf(String(item.mes).toUpperCase()) + 1;
+      this.zip.grupos = [];
+      this.zip.tipos = [];
+      this.ReiniciarPdf();
+      this.zip.cargando = true;
+      this.dialogZip = true;
+      try {
+        const { data } = await axios.get(
+          `${this.rutaFolios}GetFoliosMesResumenAsync/erp_${this.token.rfc}/${this.selectedAnio}/${this.zip.numMes}`,
+          { params: { origen: ORIGEN } }
+        );
+        this.zip.grupos = data.grupos || [];
+        this.zip.tipos = this.zip.grupos.map((g) => g.tipo);
+      } catch (err) {
+        this.$q.notify({ type: "negative", message: await this.MensajeError(err, "No se pudo consultar el mes.") });
+        this.dialogZip = false;
+      } finally {
+        this.zip.cargando = false;
+      }
+    },
+
+    // XML: un solo ZIP que arma el servidor (mismo API que GetXmlAsync)
+    async DescargarXml() {
+      this.zip.ocupado = true;
+      this.zip.etapa = "xml";
+      this.zip.xmlProgreso = 0;
+      try {
+        const resp = await axios.get(`${this.rutaFolios}ZipXmlMesAsync/${this.token.rfc}/${this.selectedAnio}/${this.zip.numMes}`, {
+          params: { origen: ORIGEN, tipos: this.zip.tipos.join(",") },
+          responseType: "blob",
+          timeout: 0,
+          onDownloadProgress: (e) => {
+            // El servidor no sabe el tamaño final (lo arma al vuelo): se avanza por MB recibidos
+            this.zip.xmlProgreso = e.total ? e.loaded / e.total : 0;
+          },
+        });
+        this.Guardar(resp.data, `XML_${ORIGEN.toUpperCase()}_${this.token.rfc}_${this.selectedAnio}-${this.NombreMesNum()}.zip`);
+
+        this.$q.notify({ type: "positive", message: "ZIP de XML descargado." });
+      } catch (err) {
+        this.$q.notify({ type: "negative", message: await this.MensajeError(err, "No se pudo descargar el ZIP de XML.") });
+      } finally {
+        this.zip.ocupado = false;
+        this.zip.etapa = "";
+      }
+    },
+
+    ReiniciarPdf() {
+      this.zip.parte = 0;
+      this.zip.terminado = false;
+      this.zip.cola = [];
+      this.zip.cursor = null;
+      this.zip.pdfHechos = 0;
+      this.zip.pdfTotal = 0;
+      this.zip.errores = 0;
+      this.zip.cancelar = false;
+    },
+
+    // Siguientes "n" folios, recorriendo los tipos en orden y paginando con el cursor del servidor
+    async SiguientesFolios(n) {
+      if (this.zip.parte === 0 && !this.zip.cola.length) {
+        this.zip.cola = ["I", "E", "P", "N"].filter((t) => this.zip.tipos.indexOf(t) >= 0);
+        this.zip.cursor = null;
+      }
+      const folios = [];
+      while (folios.length < n && this.zip.cola.length) {
+        const tipo = this.zip.cola[0];
+        const { data } = await axios.get(
+          `${this.rutaFolios}GetFoliosMesPaginaAsync/erp_${this.token.rfc}/${this.selectedAnio}/${this.zip.numMes}/${tipo}`,
+          { params: { origen: ORIGEN, despuesDe: this.zip.cursor || "", limite: n - folios.length, sinPublicoGeneral: this.zip.sinPublico } }
+        );
+        (data.items || []).forEach((it) => folios.push(Object.assign({ tipo }, it)));
+        if (data.siguiente) {
+          this.zip.cursor = data.siguiente;
+        } else {
+          this.zip.cola.shift();          // se acabó este tipo: sigue el siguiente desde el inicio
+          this.zip.cursor = null;
+        }
+      }
+      return folios;
+    },
+
+    NombreArchivoZip(c) {
+      const sf = [c.serie, c.folio].filter(Boolean).join("");
+      return [c.rfcEmisor, sf, c.folioFiscal].filter(Boolean).join("_").replace(/[\\/:*?"<>|]/g, "-");
+    },
+
+    async PdfBase64(c) {
+      const { data: x } = await axios.get(`${RUTA_COMPROBANTE}erp_${this.token.rfc}/${COLECCIONES[c.tipo]}/${c.folioFiscal}`);
+      const color = `#${this.empresa.color || "1976D2"}`;
+      const extraQr = x.timbreFiscalDigital.selloCFD.slice(-8);
+      x.timbreFiscalDigital.cadenaOriginal = "||1.1|" + x.folioFiscal + "|" + x.timbreFiscalDigital.fechaTimbrado + "|" +
+        x.timbreFiscalDigital.rfcProvCertif + "|" + x.timbreFiscalDigital.selloCFD + "|" + x.timbreFiscalDigital.noCertificadoSAT + "||";
+      const codigoQR = await generarCodigoQR(x.folioFiscal, x.emisor.rfc, x.receptor.rfc, x.total, extraQr);
+
+      let base64 = "";
+      switch (String(x.tipoComprobanteInterno || c.tipoComprobanteInterno || "").toUpperCase()) {
+        case "PAGO":
+          base64 = await Pago20Base64(x, x.tipoComprobanteInterno, x.estatus, color, codigoQR, this.ObjLogo);
+          break;
+        case "CARTA PORTE":
+          base64 = await CartaPorte30Base64(x, x.tipoComprobanteInterno, x.estatus, color, codigoQR, this.ObjLogo);
+          break;
+        case "COMERCIO EXTERIOR":
+          base64 = await ComercioExterior20(x, x.tipoComprobanteInterno, x.estatus, color, codigoQR, this.ObjLogo);
+          break;
+        default:   // FACTURA, NOTA CREDITO (y nómina mientras no haya plantilla propia)
+          base64 = await pdfComprobante.comprobanteBase64(x, x.tipoComprobanteInterno, x.estatus, color, codigoQR, this.ObjLogo);
+      }
+      return String(base64 || "").split(",").pop();   // "data:application/pdf;base64,…" o solo el base64
+    },
+
+    // XML de una lista de folios: ZIP del servidor (FoliosMes/ZipXmlFoliosAsync) que se copia a la carpeta XML/
+    async AgregarXmlDeFolios(zipParte, folios) {
+      const resp = await axios.post(
+        `${this.rutaFolios}ZipXmlFoliosAsync/${this.token.rfc}/${this.selectedAnio}/${this.zip.numMes}`,
+        folios.map((c) => c.folioFiscal),
+        { params: { origen: ORIGEN }, responseType: "blob", timeout: 0 }
+      );
+      const zipXml = await JSZip.loadAsync(resp.data);
+      const carpeta = zipParte.folder("XML");
+      const archivos = Object.values(zipXml.files).filter((f) => !f.dir);
+      for (const f of archivos) carpeta.file(f.name.split("/").pop(), await f.async("uint8array"));
+    },
+
+    // Un ZIP: los siguientes tamParte comprobantes, con XML y/o PDF según "contenido"
+    async DescargarParte() {
+      this.zip.ocupado = true;
+      this.zip.cancelar = false;
+      let completa = false;
+      // Por si se detiene: se regresa la paginación a como estaba antes de este ZIP
+      const antes = { cola: this.zip.cola.slice(), cursor: this.zip.cursor };
+      try {
+        this.zip.etapa = "pdf";
+        this.zip.pdfHechos = 0;
+        this.zip.pdfTotal = 0;
+        const folios = await this.SiguientesFolios(this.zip.tamParte);
+        if (!folios.length) {
+          this.zip.terminado = true;
+          return false;
+        }
+        const numParte = this.zip.parte + 1;
+        const zip = new JSZip();
+        const errores = [];
+
+        if (this.zip.contenido !== "pdf") {
+          this.zip.etapa = "xmlParte";
+          await this.AgregarXmlDeFolios(zip, folios);
+        }
+
+        if (this.zip.contenido !== "xml") {
+          this.zip.etapa = "pdf";
+          const carpetaPdf = zip.folder("PDF");
+          this.zip.pdfHechos = 0;
+          this.zip.pdfTotal = folios.length;
+          let i = 0;
+          const trabajador = async () => {
+            while (i < folios.length && !this.zip.cancelar) {
+              const c = folios[i++];
+              try {
+                carpetaPdf.file(this.NombreArchivoZip(c) + ".pdf", await this.PdfBase64(c), { base64: true });
+              } catch (e) {
+                errores.push(`PDF ${c.folioFiscal}: ${(e && e.message) || e}`);
+              }
+              this.zip.pdfHechos++;
+            }
+          };
+          await Promise.all([trabajador(), trabajador(), trabajador()]);
+        }
+
+        if (this.zip.cancelar) {
+          this.$q.notify({ type: "warning", message: `ZIP ${numParte} detenido; no se descargó. Puedes volver a generarlo.` });
+          this.zip.cola = antes.cola;
+          this.zip.cursor = antes.cursor;
+          return false;
+        }
+        if (errores.length) zip.file("ERRORES.txt", errores.join("\r\n"));
+        this.zip.errores += errores.length;
+
+        this.zip.etapa = "comprimir";
+        const blob = await zip.generateAsync({ type: "blob", compression: "DEFLATE", compressionOptions: { level: 6 } });
+        const contenido = { xml: "XML", pdf: "PDF", ambos: "XML_PDF" }[this.zip.contenido];
+        const sufijo = this.partesPdf > 1 ? `_parte-${String(numParte).padStart(2, "0")}` : "";
+        this.Guardar(blob, `${contenido}_${ORIGEN.toUpperCase()}_${this.token.rfc}_${this.selectedAnio}-${this.NombreMesNum()}${sufijo}.zip`);
+        this.zip.parte = numParte;
+        this.zip.terminado = !this.zip.cola.length;
+        completa = true;
+      } catch (err) {
+        this.zip.cola = antes.cola;
+        this.zip.cursor = antes.cursor;
+        this.$q.notify({ type: "negative", message: await this.MensajeError(err, "No se pudo generar el ZIP.") });
+      } finally {
+        this.zip.ocupado = false;
+        this.zip.etapa = "";
+      }
+      return completa;
+    },
+
+    async DescargarTodas() {
+      this.zip.todas = true;
+      try {
+        while (!this.zip.terminado && !this.zip.cancelar) {
+          const ok = await this.DescargarParte();
+          if (!ok) break;
+        }
+        if (this.zip.terminado) {
+          this.$q.notify({ type: "positive", message: this.zip.parte > 1 ? `Listo: ${this.zip.parte} ZIP descargados.` : "ZIP descargado." });
+        }
+      } finally {
+        this.zip.todas = false;
       }
     },
 
