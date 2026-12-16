@@ -187,6 +187,46 @@
       <q-space />
     </div>
 
+    <!-- DIALOG REGISTRO MANUAL COORDINADOS (DEDUCCION RFA / ESTIMULOS) -->
+    <q-dialog v-model="dialogRegistroCoordinados" persistent transition-show="scale" transition-hide="scale">
+      <q-card>
+        <q-toolbar>
+          <q-btn flat round dense icon="close" v-close-popup color="red-10" size="18px">
+            <q-tooltip transition-show="flip-right" transition-hide="flip-left" content-style="font-size: 14px"
+              :offset="[10, 10]">Cerrar</q-tooltip>
+          </q-btn>
+          <q-toolbar-title><span class="text-weight-bold">{{ tituloRegistroCoordinados }} ({{ selectedAnio
+              }})</span></q-toolbar-title>
+          <q-btn flat round dense icon="mdi-content-save-check-outline" color="green-10" size="18px"
+            @click="PostRegistroCoordinados()">
+            <q-tooltip transition-show="flip-right" transition-hide="flip-left" content-style="font-size: 14px"
+              :offset="[10, 10]">Guardar</q-tooltip>
+          </q-btn>
+        </q-toolbar>
+        <q-separator color="primary" size="5px" />
+        <q-card-section class="text-caption text-grey-8" style="max-width: 420px">
+          <template v-if="tipoRegistroCoordinados === 'Deduccion_RFA_coordinados'">
+            Importe mensual deducido sin CFDI (regla 2.2 / 3.3 RFA). Tope: 8% de los ingresos propios y
+            $1,000,000 anuales. No incluye combustible. Causa ISR del 16% (pago provisional acumulado).
+          </template>
+          <template v-else>
+            Estímulo de diésel y/o peaje a acreditar en el mes (reglas 2.12 / 3.15 RFA). Se acredita contra el
+            ISR del pago provisional; el remanente se arrastra a los meses siguientes del ejercicio.
+          </template>
+        </q-card-section>
+        <q-card-section>
+          <div v-for="item in itemsRegistroCoordinados" :key="item.mes">
+            <q-field v-model="item.importe" :label="item.mes" dense>
+              <template v-slot:control="{ id, floatingLabel, value, emitValue }">
+                <money :id="id" class="q-field__input text-right" :value="value" @input="emitValue"
+                  v-bind="moneyFormatForComponentDos" v-show="floatingLabel" />
+              </template>
+            </q-field>
+          </div>
+        </q-card-section>
+      </q-card>
+    </q-dialog>
+
     <!-- DIALOG DEL REGIMEN DE LA EMPRESA -->
     <q-dialog v-model="dialogRegimen" persistent transition-show="scale" transition-hide="scale">
       <q-card>
@@ -306,6 +346,17 @@
         <q-chip clickable @click="GetOtrosProductosFinancieros()" color="primary" icon="mdi-finance" outline>
           Otros Productos Financieros
         </q-chip>
+        <!-- SOLO COORDINADOS (624) -->
+        <template v-if="regimenSeleccionadoClave === '624' && civiles === 'NO'">
+          <q-chip clickable @click="OpenRegistroCoordinados('Deduccion_RFA_coordinados')" color="deep-orange"
+            icon="mdi-receipt-text-remove-outline" outline>
+            Deducción sin CFDI (RFA 8%)
+          </q-chip>
+          <q-chip clickable @click="OpenRegistroCoordinados('Estimulos_coordinados')" color="deep-orange"
+            icon="mdi-gas-station-outline" outline>
+            Estímulos Diésel / Peaje
+          </q-chip>
+        </template>
 
         <q-space />
         <q-btn push color="blue-7" @click="GetRegimen()" icon="mdi-card-account-details-outline" rounded flat
@@ -515,6 +566,88 @@
               }}</q-td>
               <q-td key="isrAPagar" :props="props">{{
                 FormatCurrency(props.row.isrAPagar)
+              }}</q-td>
+            </template>
+            <!-- COORDINADOS (624) - ART. 72 Y 106 LISR + RFA -->
+            <template v-if="regimenSeleccionadoClave === '624'">
+              <q-td key="ingresosPorMes" :props="props">{{
+                FormatCurrency(props.row.ingresosPorMes)
+              }}</q-td>
+              <q-td auto-width>
+                <q-btn size="md" color="primary" rounded flat dense
+                  @click="VerDetallesFlujo(props.row, 'Ingresos Cobrados')" icon="mdi-format-list-bulleted"
+                  v-if="props.row.detalles && props.row.detalles.length != 0">
+                  <q-tooltip transition-show="flip-right" transition-hide="flip-left" content-style="font-size: 14px"
+                    :offset="[10, 10]">Detalles</q-tooltip>
+                </q-btn>
+              </q-td>
+              <q-td key="ingresosAcumulados" :props="props">{{
+                FormatCurrency(props.row.ingresosAcumulados)
+              }}</q-td>
+              <q-td key="deduccionesPorMes" :props="props">{{
+                FormatCurrency(props.row.deduccionesPorMes)
+              }}</q-td>
+              <q-td auto-width>
+                <q-btn size="md" color="primary" rounded flat dense
+                  @click="VerDetallesFlujoG(props.row, 'Gastos Pagados')" icon="mdi-format-list-bulleted"
+                  v-if="props.row.detallesG && props.row.detallesG.length != 0">
+                  <q-tooltip transition-show="flip-right" transition-hide="flip-left" content-style="font-size: 14px"
+                    :offset="[10, 10]">Detalles</q-tooltip>
+                </q-btn>
+              </q-td>
+              <q-td key="deduccionesAcumuladas" :props="props">{{
+                FormatCurrency(props.row.deduccionesAcumuladas)
+              }}</q-td>
+              <q-td key="deduccionRfaAcumulada" :props="props">{{
+                FormatCurrency(props.row.deduccionRfaAcumulada)
+              }}</q-td>
+              <q-td key="ptuPagadaAcumulada" :props="props">{{
+                FormatCurrency(props.row.ptuPagadaAcumulada)
+              }}</q-td>
+              <q-td key="perdidasFiscales" :props="props">{{
+                FormatCurrency(props.row.perdidasFiscales)
+              }}</q-td>
+              <q-td key="baseIsr" :props="props">{{
+                FormatCurrency(props.row.baseIsr)
+              }}</q-td>
+              <!-- SOLO INTEGRANTE PERSONA FISICA (TARIFA ART. 106) -->
+              <template v-if="tipoIntegranteCoordinado === 'FISICA'">
+                <q-td key="limiteInferior" :props="props">{{
+                  FormatCurrency(props.row.limiteInferior)
+                }}</q-td>
+                <q-td key="excedente" :props="props">{{
+                  FormatCurrency(props.row.excedente)
+                }}</q-td>
+                <q-td key="porcentaje" :props="props">{{
+                  PorcentajeCurrency(props.row.porcentaje)
+                }}</q-td>
+                <q-td key="impuestoMarginal" :props="props">{{
+                  FormatCurrency(props.row.impuestoMarginal)
+                }}</q-td>
+                <q-td key="cuotaFija" :props="props">{{
+                  FormatCurrency(props.row.cuotaFija)
+                }}</q-td>
+              </template>
+              <template v-else>
+                <q-td key="tasaIsr" :props="props">{{ props.row.tasaIsr }}</q-td>
+              </template>
+              <q-td key="isrCausado" :props="props">{{
+                FormatCurrency(props.row.isrCausado)
+              }}</q-td>
+              <q-td key="pagosAnteriores" :props="props">{{
+                FormatCurrency(props.row.pagosAnteriores)
+              }}</q-td>
+              <q-td key="isrCargo" :props="props">{{
+                FormatCurrency(props.row.isrCargo)
+              }}</q-td>
+              <q-td key="isrRfa" :props="props">{{
+                FormatCurrency(props.row.isrRfa)
+              }}</q-td>
+              <q-td key="estimuloAcreditado" :props="props">{{
+                FormatCurrency(props.row.estimuloAcreditado)
+              }}</q-td>
+              <q-td key="isrPagar" :props="props">{{
+                FormatCurrency(props.row.isrPagar)
               }}</q-td>
             </template>
           </template>
@@ -845,6 +978,13 @@ export default {
       //OTROS PRODUCTOS FINANCIEROS
       dialogOtrosProductosFinancieros: false,
       itemsOtrosProductosFinancieros: [],
+
+      //COORDINADOS (624)
+      tipoIntegranteCoordinado: "", // "MORAL" | "FISICA" (SE DETERMINA POR EL RFC DEL TOKEN)
+      dialogRegistroCoordinados: false,
+      tipoRegistroCoordinados: "",
+      tituloRegistroCoordinados: "",
+      itemsRegistroCoordinados: [],
     };
   },
   computed: {
@@ -983,6 +1123,18 @@ export default {
           case "612":
             await this.GetFisicaActividadEmpresarial();
             this.$q.loading.hide();
+            break;
+          case "624":
+            // PF (RFC 13) = TARIFA ART. 106 | PM (RFC 12) = 30% ART. 9
+            this.tipoIntegranteCoordinado = tipoPersona;
+            await this.GetCoordinados();
+            this.$q.loading.hide();
+            break;
+          default:
+            this.$q.loading.hide();
+            this.ShowNotifsWarning(
+              "El régimen " + claveRegimen + " no tiene cálculo de pago provisional configurado"
+            );
             break;
         }
       }
@@ -1922,6 +2074,173 @@ export default {
       // console.log(gastos);
     },
 
+    // ============================================================
+    // COORDINADOS (624) - ART. 72, FRACC. I Y ART. 106 LISR + RFA
+    // ------------------------------------------------------------
+    // EL COORDINADO CALCULA Y ENTERA EL PAGO PROVISIONAL POR CADA INTEGRANTE
+    // CONFORME AL ART. 106 (FLUJO DE EFECTIVO, CIFRAS ACUMULADAS AL MES):
+    //   INGRESOS COBRADOS ACUMULADOS
+    // - DEDUCCIONES PAGADAS ACUMULADAS
+    // - DEDUCCION SIN CFDI RFA ACUMULADA (8% INGRESOS PROPIOS, TOPE $1,000,000)
+    // - PTU PAGADA EN EL EJERCICIO
+    // - PERDIDAS FISCALES DE EJERCICIOS ANTERIORES
+    // = BASE
+    //   PF: TARIFA ART. 106 ACUMULADA AL MES | PM: TASA 30% (ART. 9)
+    // - PAGOS PROVISIONALES ANTERIORES
+    // = ISR A CARGO
+    // + ISR 16% SOBRE LA DEDUCCION RFA (ACUMULADO - PAGOS ANTERIORES)
+    // - ESTIMULO DIESEL / PEAJE ACREDITABLE
+    // = ISR A PAGAR
+    // ============================================================
+    async GetCoordinados() {
+      this.ShowLoadingGet();
+      try {
+        const esFisica = this.tipoIntegranteCoordinado === "FISICA";
+
+        let columnas = [
+          { name: "mes", align: "left", label: "Mes", field: "mes" },
+          { name: "ingresosPorMes", align: "right", label: "Ingresos Cobrados", field: "ingresosPorMes" },
+          { name: "acciones", align: "left", label: "Acciones", field: "acciones" },
+          { name: "ingresosAcumulados", align: "right", label: "Ingresos Acumulados", field: "ingresosAcumulados" },
+          { name: "deduccionesPorMes", align: "right", label: "Deducciones Pagadas", field: "deduccionesPorMes" },
+          { name: "accionesG", align: "left", label: "Acciones", field: "accionesG" },
+          { name: "deduccionesAcumuladas", align: "right", label: "Deducciones Acumuladas", field: "deduccionesAcumuladas" },
+          { name: "deduccionRfaAcumulada", align: "right", label: "Deducción sin CFDI RFA Acumulada", field: "deduccionRfaAcumulada" },
+          { name: "ptuPagadaAcumulada", align: "right", label: "PTU Pagada Acumulada", field: "ptuPagadaAcumulada" },
+          { name: "perdidasFiscales", align: "right", label: "Pérdidas Fiscales", field: "perdidasFiscales" },
+          { name: "baseIsr", align: "right", label: "Base Pago Provisional", field: "baseIsr" },
+        ];
+        if (esFisica) {
+          columnas.push(
+            { name: "limiteInferior", align: "right", label: "Límite Inferior", field: "limiteInferior" },
+            { name: "excedente", align: "right", label: "Excedente Límite Inferior", field: "excedente" },
+            { name: "porcentaje", align: "right", label: "% Excedente", field: "porcentaje" },
+            { name: "impuestoMarginal", align: "right", label: "Impuesto Marginal", field: "impuestoMarginal" },
+            { name: "cuotaFija", align: "right", label: "Cuota Fija", field: "cuotaFija" }
+          );
+        } else {
+          columnas.push({ name: "tasaIsr", align: "right", label: "Tasa ISR", field: "tasaIsr" });
+        }
+        columnas.push(
+          { name: "isrCausado", align: "right", label: "ISR Causado Acumulado", field: "isrCausado" },
+          { name: "pagosAnteriores", align: "right", label: "Pagos Provisionales Anteriores", field: "pagosAnteriores" },
+          { name: "isrCargo", align: "right", label: "ISR a Cargo", field: "isrCargo" },
+          { name: "isrRfa", align: "right", label: "ISR 16% Deducción RFA", field: "isrRfa" },
+          { name: "estimuloAcreditado", align: "right", label: "Estímulo Acreditado", field: "estimuloAcreditado" },
+          { name: "isrPagar", align: "right", label: "ISR a Pagar", field: "isrPagar" },
+          { name: "impuestoregistrado", align: "right", label: "Impuesto Registrado", field: "impuestoregistrado" },
+          { name: "comparativa", align: "right", label: "Comparativa", field: "comparativa" }
+        );
+        this.columns = [...columnas];
+        this.dataComprobantes = [];
+
+        // EL CALCULO SE HACE EN EL BACK (PagosProvisionalesCoordinadosService)
+        let response = await axios.get(
+          this.rutaAxios +
+          "PagosProvisionales/GetPagoIsrCoordinadosAsync/erp_" +
+          this.token.rfc +
+          "/" +
+          this.selectedAnio +
+          "/" +
+          this.selectedMes.value +
+          "/" +
+          this.tipoIntegranteCoordinado
+        );
+        this.dataComprobantes = [...response.data];
+      } catch (error) {
+        console.log(error);
+        this.$q.notify({
+          type: "negative",
+          message:
+            (error.response && typeof error.response.data === "string" && error.response.data) ||
+            "Error al calcular el pago provisional de coordinados",
+          actions: [{ label: "Cerrar", color: "white", handler: () => { } }],
+        });
+      }
+      this.$q.loading.hide();
+    },
+
+    // REGISTRO MANUAL MENSUAL PARA COORDINADOS (MISMO ENDPOINT QUE PRODUCTOS FINANCIEROS)
+    async GetRegistroManualCoordinados(tipo) {
+      const meses = [
+        "ENERO", "FEBRERO", "MARZO", "ABRIL", "MAYO", "JUNIO",
+        "JULIO", "AGOSTO", "SEPTIEMBRE", "OCTUBRE", "NOVIEMBRE", "DICIEMBRE",
+      ];
+      let respuesta = meses.map((mes) => ({ mes, importe: 0 }));
+      try {
+        let response = await axios.get(
+          this.rutaAxios +
+          "PagosProvisionales/GetRegistroManualAsync/erp_" +
+          this.token.rfc +
+          "/" +
+          this.selectedAnio.toString() +
+          "/" +
+          tipo
+        );
+        const x = response.data && response.data.comparativa;
+        if (Array.isArray(x) && x.length) {
+          respuesta = respuesta.map((m) => {
+            const encontrado = x.find((o) => o.mes === m.mes);
+            return encontrado ? { ...m, importe: Number(encontrado.importe) || 0 } : m;
+          });
+        }
+      } catch (error) {
+        console.log(error);
+      }
+      return respuesta;
+    },
+
+    async OpenRegistroCoordinados(tipo) {
+      if (!this.selectedAnio) {
+        this.ShowNotifsWarning("Seleccione un año para consultar");
+        return;
+      }
+      this.ShowLoadingGet();
+      this.tipoRegistroCoordinados = tipo;
+      this.tituloRegistroCoordinados =
+        tipo === "Deduccion_RFA_coordinados"
+          ? "Deducción sin CFDI (RFA)"
+          : "Estímulos Diésel / Peaje";
+      this.itemsRegistroCoordinados = await this.GetRegistroManualCoordinados(tipo);
+      this.$q.loading.hide();
+      this.dialogRegistroCoordinados = true;
+    },
+
+    async PostRegistroCoordinados() {
+      try {
+        this.ShowLoadingPost();
+        await axios.post(
+          this.rutaAxios +
+          "PagosProvisionales/PostRegistroManualAsync/erp_" +
+          this.token.rfc,
+          {
+            anio: this.selectedAnio,
+            tipo: this.tipoRegistroCoordinados,
+            comparativa: [...this.itemsRegistroCoordinados],
+          }
+        );
+        this.$q.notify({
+          type: "positive",
+          message: `${this.tituloRegistroCoordinados} registrado con éxito`,
+          actions: [{ label: "Cerrar", color: "white", handler: () => { } }],
+        });
+        this.dialogRegistroCoordinados = false;
+        this.$q.loading.hide();
+        // RECALCULAMOS SI YA HAY REPORTE
+        if (this.selectedMes && this.regimenSeleccionadoClave === "624") {
+          await this.GetCoordinados();
+        }
+      } catch (error) {
+        console.log(error);
+        this.$q.loading.hide();
+        this.$q.notify({
+          type: "negative",
+          message: `Error al guardar, intente nuevamente`,
+          actions: [{ label: "Cerrar", color: "white", handler: () => { } }],
+        });
+      }
+    },
+
     async GetIngresosFacturados() {
       try {
         this.dialogtext = "Consultando ingresos...";
@@ -2185,7 +2504,7 @@ export default {
     },
 
     FormatCurrency(value) {
-      if (value === "---") {
+      if (value === "---" || value === null || value === undefined) {
         return "";
       } else {
         let respuesta = value.toLocaleString("en-US", {
@@ -2197,7 +2516,7 @@ export default {
     },
 
     PorcentajeCurrency(value) {
-      if (value === "---") {
+      if (value === "---" || value === null || value === undefined) {
         return "";
       } else {
         let respuesta = value.toFixed(2);
